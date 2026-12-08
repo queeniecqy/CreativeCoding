@@ -2381,10 +2381,13 @@ MonoBehaviour:
         m_CallState: 2
   _whenSelect:
     m_PersistentCalls:
+      m_Calls: []
+  _whenUnselect:
+    m_PersistentCalls:
       m_Calls:
-      - m_Target: {fileID: 428307993}
-        m_TargetAssemblyTypeName: GrabTriggerController, Assembly-CSharp
-        m_MethodName: OnObjectGrabbed
+      - m_Target: {fileID: 88340370}
+        m_TargetAssemblyTypeName: ResetAndRotate, Assembly-CSharp
+        m_MethodName: OnUnselect
         m_Mode: 1
         m_Arguments:
           m_ObjectArgument: {fileID: 0}
@@ -2394,12 +2397,9 @@ MonoBehaviour:
           m_StringArgument: 
           m_BoolArgument: 0
         m_CallState: 2
-  _whenUnselect:
-    m_PersistentCalls:
-      m_Calls:
-      - m_Target: {fileID: 88340370}
-        m_TargetAssemblyTypeName: ResetAndRotate, Assembly-CSharp
-        m_MethodName: OnUnselect
+      - m_Target: {fileID: 428307993}
+        m_TargetAssemblyTypeName: GrabTriggerController, Assembly-CSharp
+        m_MethodName: OnObjectReleased
         m_Mode: 1
         m_Arguments:
           m_ObjectArgument: {fileID: 0}
@@ -2590,7 +2590,6 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 7f9c6d00267fa1b49b85ec7a64ce54d8, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
-  pivotTarget: {fileID: 0}
 --- !u!1 &88631121
 GameObject:
   m_ObjectHideFlags: 0
@@ -9665,10 +9664,13 @@ MonoBehaviour:
         m_CallState: 2
   _whenSelect:
     m_PersistentCalls:
+      m_Calls: []
+  _whenUnselect:
+    m_PersistentCalls:
       m_Calls:
-      - m_Target: {fileID: 2065960991}
-        m_TargetAssemblyTypeName: GrabTriggerController, Assembly-CSharp
-        m_MethodName: OnObjectGrabbed
+      - m_Target: {fileID: 356095778}
+        m_TargetAssemblyTypeName: ResetAndRotate, Assembly-CSharp
+        m_MethodName: OnUnselect
         m_Mode: 1
         m_Arguments:
           m_ObjectArgument: {fileID: 0}
@@ -9678,12 +9680,9 @@ MonoBehaviour:
           m_StringArgument: 
           m_BoolArgument: 0
         m_CallState: 2
-  _whenUnselect:
-    m_PersistentCalls:
-      m_Calls:
-      - m_Target: {fileID: 356095778}
-        m_TargetAssemblyTypeName: ResetAndRotate, Assembly-CSharp
-        m_MethodName: OnUnselect
+      - m_Target: {fileID: 2065960991}
+        m_TargetAssemblyTypeName: GrabTriggerController, Assembly-CSharp
+        m_MethodName: OnObjectReleased
         m_Mode: 1
         m_Arguments:
           m_ObjectArgument: {fileID: 0}
@@ -9874,7 +9873,6 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 7f9c6d00267fa1b49b85ec7a64ce54d8, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
-  pivotTarget: {fileID: 0}
 --- !u!1 &361355598
 GameObject:
   m_ObjectHideFlags: 0
@@ -17016,6 +17014,7 @@ GameObject:
   serializedVersion: 6
   m_Component:
   - component: {fileID: 639720348}
+  - component: {fileID: 639720349}
   m_Layer: 0
   m_Name: "\u4F5C\u54C1E"
   m_TagString: Untagged
@@ -17037,8 +17036,28 @@ Transform:
   m_ConstrainProportionsScale: 0
   m_Children:
   - {fileID: 696622581}
+  - {fileID: 956549852}
   m_Father: {fileID: 841850269}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &639720349
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 639720347}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 7d35eb5ade59ee84399e4d37cc5fd1b8, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  title: 
+  artist: 
+  description: 
+  boardMedia: 
+  labelMedia: 
+  boardSlotSize: {x: 1.6, y: 1.5}
+  labelSlotSize: {x: 0.88448286, y: 0.3}
 --- !u!1 &642998504
 GameObject:
   m_ObjectHideFlags: 0
@@ -25336,7 +25355,7 @@ GameObject:
   - component: {fileID: 956549854}
   - component: {fileID: 956549853}
   m_Layer: 0
-  m_Name: "\u8AAA\u660E\u724C 2"
+  m_Name: "\u8AAA\u660E\u724C"
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -25351,11 +25370,11 @@ Transform:
   m_GameObject: {fileID: 956549851}
   serializedVersion: 2
   m_LocalRotation: {x: -0, y: 1, z: -0, w: 0}
-  m_LocalPosition: {x: -1.1018045, y: -1.0899998, z: 9.956999}
+  m_LocalPosition: {x: -1.4098046, y: -0.5899999, z: -0.0030007362}
   m_LocalScale: {x: 0.88448286, y: 0.3, z: 0.00029999999}
   m_ConstrainProportionsScale: 0
   m_Children: []
-  m_Father: {fileID: 1531844582}
+  m_Father: {fileID: 639720348}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!23 &956549853
 MeshRenderer:
@@ -25380,7 +25399,7 @@ MeshRenderer:
   m_RenderingLayerMask: 1
   m_RendererPriority: 0
   m_Materials:
-  - {fileID: 2100000, guid: e1fee6422da498745aa09eb5040d4821, type: 2}
+  - {fileID: 2100000, guid: 333428b01d1e7a744b5d17a804205f40, type: 2}
   m_StaticBatchInfo:
     firstSubMesh: 0
     subMeshCount: 0
@@ -30924,7 +30943,7 @@ GameObject:
   - component: {fileID: 1209801978}
   - component: {fileID: 1209801977}
   m_Layer: 0
-  m_Name: "\u8AAA\u660E\u724C 2"
+  m_Name: "\u8AAA\u660E\u724C"
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -30939,11 +30958,11 @@ Transform:
   m_GameObject: {fileID: 1209801975}
   serializedVersion: 2
   m_LocalRotation: {x: -0, y: -0, z: -0, w: -1}
-  m_LocalPosition: {x: 6.1521955, y: 0.15199995, z: 0}
+  m_LocalPosition: {x: -2.0300002, y: 0, z: 0}
   m_LocalScale: {x: 1, y: 1, z: 0.001}
   m_ConstrainProportionsScale: 0
   m_Children: []
-  m_Father: {fileID: 2103658304}
+  m_Father: {fileID: 1258485205}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!23 &1209801977
 MeshRenderer:
@@ -30968,7 +30987,7 @@ MeshRenderer:
   m_RenderingLayerMask: 1
   m_RendererPriority: 0
   m_Materials:
-  - {fileID: 2100000, guid: f2056ba6bd629894d81389678d77aef0, type: 2}
+  - {fileID: 2100000, guid: 8e3bcc96b9064d6488d48d44d2648a9f, type: 2}
   m_StaticBatchInfo:
     firstSubMesh: 0
     subMeshCount: 0
@@ -32180,6 +32199,7 @@ GameObject:
   serializedVersion: 6
   m_Component:
   - component: {fileID: 1258485205}
+  - component: {fileID: 1258485206}
   m_Layer: 0
   m_Name: "\u4F5C\u54C1E"
   m_TagString: Untagged
@@ -32201,8 +32221,28 @@ Transform:
   m_ConstrainProportionsScale: 0
   m_Children:
   - {fileID: 1028468730}
+  - {fileID: 1209801976}
   m_Father: {fileID: 2135179019}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &1258485206
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1258485204}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 7d35eb5ade59ee84399e4d37cc5fd1b8, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  title: 
+  artist: 
+  description: 
+  boardMedia: 
+  labelMedia: 
+  boardSlotSize: {x: 2, y: 2}
+  labelSlotSize: {x: 1, y: 1}
 --- !u!1 &1259065269
 GameObject:
   m_ObjectHideFlags: 0
@@ -33158,10 +33198,13 @@ MonoBehaviour:
         m_CallState: 2
   _whenSelect:
     m_PersistentCalls:
+      m_Calls: []
+  _whenUnselect:
+    m_PersistentCalls:
       m_Calls:
-      - m_Target: {fileID: 0}
-        m_TargetAssemblyTypeName: GrabTriggerController, Assembly-CSharp
-        m_MethodName: OnObjectGrabbed
+      - m_Target: {fileID: 1313868954}
+        m_TargetAssemblyTypeName: ResetAndRotate, Assembly-CSharp
+        m_MethodName: OnUnselect
         m_Mode: 1
         m_Arguments:
           m_ObjectArgument: {fileID: 0}
@@ -33171,12 +33214,9 @@ MonoBehaviour:
           m_StringArgument: 
           m_BoolArgument: 0
         m_CallState: 2
-  _whenUnselect:
-    m_PersistentCalls:
-      m_Calls:
-      - m_Target: {fileID: 1313868954}
-        m_TargetAssemblyTypeName: ResetAndRotate, Assembly-CSharp
-        m_MethodName: OnUnselect
+      - m_Target: {fileID: 848745747}
+        m_TargetAssemblyTypeName: GrabTriggerController, Assembly-CSharp
+        m_MethodName: OnObjectReleased
         m_Mode: 1
         m_Arguments:
           m_ObjectArgument: {fileID: 0}
@@ -33346,7 +33386,6 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 7f9c6d00267fa1b49b85ec7a64ce54d8, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
-  pivotTarget: {fileID: 0}
 --- !u!1 &1315086058
 GameObject:
   m_ObjectHideFlags: 0
@@ -38847,7 +38886,6 @@ Transform:
   m_Children:
   - {fileID: 1998550815}
   - {fileID: 1928343178}
-  - {fileID: 956549852}
   m_Father: {fileID: 841850269}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!1 &1535653263
@@ -52578,7 +52616,7 @@ GameObject:
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
-  m_IsActive: 1
+  m_IsActive: 0
 --- !u!4 &2073396977
 Transform:
   m_ObjectHideFlags: 0
@@ -53294,7 +53332,6 @@ Transform:
   m_Children:
   - {fileID: 554936989}
   - {fileID: 1979019581}
-  - {fileID: 1209801976}
   m_Father: {fileID: 2135179019}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!1 &2104276460
@@ -53591,7 +53628,7 @@ GameObject:
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
-  m_IsActive: 0
+  m_IsActive: 1
 --- !u!4 &2135179019
 Transform:
   m_ObjectHideFlags: 0

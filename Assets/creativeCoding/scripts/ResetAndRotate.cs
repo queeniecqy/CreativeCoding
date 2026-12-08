@@ -1,39 +1,24 @@
 using UnityEngine;
 
+/// <summary>
+/// 鬆手後讓海報回到原位。
+/// </summary>
 public class ResetAndRotate : MonoBehaviour
 {
-    [Header("設置")]
-    [Tooltip("請拖入你要繞著旋轉的那個中心物體 (例如 Camera 或場景中心)")]
-    public Transform pivotTarget;
+    // 記區域座標：展場會被地板對齊、搖桿高度、後台微調移動，記世界座標會歸到錯的地方
+    // 不記旋轉：海報由 SelfSpinThreeObjects 持續自轉，抓取時也只會平移
+    private Vector3 startLocalPosition;
 
-    // 用來存儲物體剛開始的位置和角度
-    private Vector3 startPosition;
-    private Quaternion startRotation;
-
-    void Start()
+    void Awake()
     {
-        // 遊戲開始時，自動記錄當前的狀態作為「原點」
-        startPosition = transform.position;
-        startRotation = transform.rotation;
+        startLocalPosition = transform.localPosition;
     }
 
     /// <summary>
-    /// 供 Unselect 事件調用
+    /// 供 Unselect（鬆手）事件調用
     /// </summary>
     public void OnUnselect()
     {
-        if (pivotTarget == null)
-        {
-            Debug.LogWarning("請在 Inspector 中拖入 Pivot Target！");
-            return;
-        }
-
-        // 1. 先強制歸位 (重置到初始位置)
-        transform.position = startPosition;
-        transform.rotation = startRotation;
-
-        // 2. 繞著目標物體的 Y 軸瞬間旋轉 180 度
-        // 注意：RotateAround 會同時改變物體的位置和角度
-        transform.RotateAround(pivotTarget.position, Vector3.up, 180f);
+        transform.localPosition = startLocalPosition;
     }
 }

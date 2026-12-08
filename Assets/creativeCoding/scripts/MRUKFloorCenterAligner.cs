@@ -40,9 +40,6 @@ public class MRUKFloorCenterAligner : MonoBehaviour
     // 用來傳給 TCP 的腳本參考（獨立腳本，透過尋找取得）
     private TcpClientExample tcpClient;
 
-    // 用於「每隔 10 幀發一次」
-    private int frameCounter = 0;
-    private const int SendIntervalFrames = 10;
 
     private void Start()
     {
@@ -178,20 +175,6 @@ public class MRUKFloorCenterAligner : MonoBehaviour
     private void Update()
     {
         if (!hasAligned || exhibitionRoot == null) return;
-
-        // ======================
-        // A. 每隔 10 幀傳一次地面中心座標
-        // ======================
-        frameCounter++;
-        if (frameCounter >= SendIntervalFrames)
-        {
-            frameCounter = 0;
-            TrySendFloorCenter();
-        }
-
-        // ======================
-        // B. 原本的控制邏輯
-        // ======================
 
         // 1) 按住 B -> 旋轉（僅作臨時微調）
         bool isRotatingNow = OVRInput.Get(OVRInput.Button.Two, controller);

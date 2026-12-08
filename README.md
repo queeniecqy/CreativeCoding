@@ -1,7 +1,7 @@
 # Creative Coding VR 展覽模板
 
 這是一個在 **Meta Quest** 上觀看的 VR／MR 展場。展場分成 **Group 1、Group 2、Group 3** 三組，
-一次只會顯示一組；觀眾抓取展場中的三張「Group N」海報就能切換組別。
+一次只會顯示一組；觀眾抓起展場中的「Group N」海報再鬆開手，就能切換組別。
 
 每一組都有幾個空白的作品位置（`作品A`、`作品B`…），每個位置有一塊 **展板**（放作品）和一塊 **說明牌**（放作品介紹）。
 這份說明會告訴你怎麼把自己的作品放進去。
@@ -154,7 +154,7 @@ git push -u origin group2-作品C-王小明
 1. **File → Build Profiles**，平台選 **Android** 並切換（Switch Platform）。
 2. 確認 Scene List 第一個是 `Assets/ExhibitionTemplate/ExhibitionTemplate.unity`。
 3. Quest 開啟開發者模式並用 USB 接上電腦 → **Build And Run**。
-4. 在頭顯中抓取「Group N」海報，切換到你的組別檢查作品。
+4. 在頭顯中抓起「Group N」海報再鬆開手，切換到你的組別檢查作品。
 
 ## 7. 檔案規格與常見問題
 

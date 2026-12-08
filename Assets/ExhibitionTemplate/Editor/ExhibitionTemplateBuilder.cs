@@ -163,6 +163,42 @@ public static class ExhibitionTemplateBuilder
     [MenuItem("Tools/展覽模板/新增作品到選取的 group", true)]
     static bool AddWorkMenuValidate() => SelectedGroup() != null;
 
+    // 產生模板時說明牌以名稱優先配對，這兩塊因此歸到了名稱相同、但位置在別處的作品（實際上緊鄰 作品E）
+    static readonly (string group, string from, string to)[] MisplacedLabels =
+    {
+        ("group1", "主視覺", "作品E"),
+        ("group2", "作品D", "作品E"),
+    };
+
+    [MenuItem("Tools/展覽模板/修正歸錯作品的說明牌", priority = 21)]
+    static void FixMisplacedLabels()
+    {
+        var exhibition = SceneManager.GetActiveScene().GetRootGameObjects().FirstOrDefault(g => g.name == "exhibition");
+        if (exhibition == null || EditorApplication.isPlaying)
+        {
+            EditorUtility.DisplayDialog("展覽模板", "請先停止 Play，並打開 ExhibitionTemplate 場景。", "OK");
+            return;
+        }
+        int count = 0;
+        foreach (var (group, from, to) in MisplacedLabels)
+        {
+            var label = exhibition.transform.Find($"{group}/{from}/說明牌 2");
+            var work = exhibition.transform.Find($"{group}/{to}");
+            if (label == null || work == null || work.Find("說明牌") != null) continue; // 已經修正過
+
+            Undo.SetTransformParent(label, work, "修正說明牌歸屬"); // 保持世界座標，畫面上不會移動
+            Undo.RecordObject(label.gameObject, "修正說明牌歸屬");
+            label.name = "說明牌";
+            var renderer = label.GetComponent<MeshRenderer>();
+            Undo.RecordObject(renderer, "修正說明牌歸屬");
+            renderer.sharedMaterial = NewBlankMaterial($"{MatDir}/{group}/{group}_{to}_說明牌.mat", LabelColor, true);
+            AttachInfo(work);
+            count++;
+        }
+        if (count > 0) EditorSceneManager.MarkSceneDirty(exhibition.scene);
+        EditorUtility.DisplayDialog("展覽模板", count > 0 ? $"已修正 {count} 塊說明牌，請按 Ctrl+S 存檔。" : "沒有需要修正的說明牌。", "OK");
+    }
+
     static Transform SelectedGroup()
     {
         for (var t = Selection.activeTransform; t != null; t = t.parent)
@@ -384,12 +420,11 @@ public static class ExhibitionTemplateBuilder
 
     static string LetterName(int i) => i < 26 ? ((char)('A' + i)).ToString() : LetterName(i / 26 - 1) + (char)('A' + i % 26);
 
-    /// 全新的 URP Lit 空白材質（同學只要換 Base Map）
+    /// 全新的 URP Unlit 空白材質（同學只要換 Base Map）。不受場景燈光影響，作品顏色才會跟原圖一致
     public static Material NewBlankMaterial(string path, Color color, bool transparent)
     {
-        var m = new Material(Shader.Find("Universal Render Pipeline/Lit"));
+        var m = new Material(Shader.Find("Universal Render Pipeline/Unlit"));
         m.SetColor("_BaseColor", color);
-        m.SetFloat("_Smoothness", 0f); // 霧面，像印刷輸出
         if (transparent) // 說明牌常用去背 PNG
         {
             m.SetFloat("_Surface", 1f);
