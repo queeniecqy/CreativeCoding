@@ -1,0 +1,607 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<title>生成2.0 — 原型</title>
+<script src="https://cdn.jsdelivr.net/npm/p5@1.9.0/lib/p5.min.js"></script>
+<style>
+  html,body{margin:0;padding:0;background:#0d0c08;height:100%;overflow:hidden}
+  body{display:flex;justify-content:center;align-items:center}
+  canvas{display:block;cursor:pointer}
+</style>
+</head>
+<body>
+<script>
+// ============================================================
+//  生成2.0 — 三幕原型（含採樣聲音 / 牆縫滲出版）
+//  第二幕改制：滴畫不再從中心憑空出現，
+//  而是沿後室的透視接縫「裂開 → 滲出 → 蔓延」
+// ============================================================
+
+// ---------- 時間軸 (ms) ----------
+const ACT1 = 7000;
+const ACT2 = 38000;
+const ACT3 = 12000;
+const CYCLE = ACT1 + ACT2 + ACT3;
+
+// ---------- 全域 ----------
+let S;
+let dripLayer;
+let painters = [];
+let cracks = [];
+let crackDrawn = 0;
+let cycleStart = 0;
+let eventCount = 0;
+let finalD = 0;
+let seed;
+let started = false;
+let flickNow = 1;
+
+const PALETTE = [
+  ['#181512', '#1f1b16'],
+  ['#5a4730', '#6e5435', '#3a2f1f'],
+  ['#e8e2d2', '#cfc3a4', '#efeadb']
+];
+
+// ============================================================
+//  音訊引擎
+// ============================================================
+const AU = {
+  ctx: null, master: null,
+  humGain: null, whiteGain: null, pinkGain: null, droneGain: null,
+  pinkFilter: null,
+  humBuffer: null, dropBuffer: null,
+  humLoaded: false, dropLoaded: false,
+  lastDrip: 0,
+
+  init() {
+    const C = new (window.AudioContext || window.webkitAudioContext)();
+    this.ctx = C;
+    this.master = C.createGain();
+    this.master.gain.value = 0.8;
+    this.master.connect(C.destination);
+
+    this.humGain = C.createGain(); this.humGain.gain.value = 0;
+    this.humGain.connect(this.master);
+
+    this.whiteGain = C.createGain(); this.whiteGain.gain.value = 0;
+    this.makeNoiseLoop(this.whiteNoise()).connect(this.whiteGain);
+    this.whiteGain.connect(this.master);
+
+    this.pinkGain = C.createGain(); this.pinkGain.gain.value = 0;
+    this.pinkFilter = C.createBiquadFilter();
+    this.pinkFilter.type = 'lowpass'; this.pinkFilter.frequency.value = 600;
+    this.makeNoiseLoop(this.pinkNoise()).connect(this.pinkFilter);
+    this.pinkFilter.connect(this.pinkGain);
+    this.pinkGain.connect(this.master);
+
+    this.droneGain = C.createGain(); this.droneGain.gain.value = 0;
+    const dr = C.createOscillator(); dr.type = 'sine'; dr.frequency.value = 55;
+    dr.connect(this.droneGain); this.droneGain.connect(this.master); dr.start();
+
+    this.loadSample('hum.mp3').then(buf => {
+      this.humBuffer = buf; this.humLoaded = true;
+      const src = C.createBufferSource();
+      src.buffer = buf; src.loop = true;
+      src.connect(this.humGain); src.start();
+    }).catch(() => this.startSynthHum());
+
+    this.loadSample('drop.mp3').then(buf => {
+      this.dropBuffer = buf; this.dropLoaded = true;
+    }).catch(() => {});
+  },
+
+  loadSample(url) {
+    return fetch(url)
+      .then(r => { if (!r.ok) throw new Error(url); return r.arrayBuffer(); })
+      .then(ab => this.ctx.decodeAudioData(ab));
+  },
+
+  startSynthHum() {
+    const C = this.ctx;
+    const humLP = C.createBiquadFilter();
+    humLP.type = 'lowpass'; humLP.frequency.value = 400;
+    humLP.connect(this.humGain);
+    [[60,'sawtooth',0.5],[120,'sine',1.0],[180,'sine',0.25]].forEach(([f,t,g])=>{
+      const o = C.createOscillator(); o.type = t; o.frequency.value = f;
+      const og = C.createGain(); og.gain.value = g * 0.06;
+      o.connect(og); og.connect(humLP); o.start();
+    });
+  },
+
+  makeNoiseLoop(fillFn) {
+    const C = this.ctx, len = C.sampleRate * 4;
+    const buf = C.createBuffer(1, len, C.sampleRate);
+    fillFn(buf.getChannelData(0));
+    const src = C.createBufferSource();
+    src.buffer = buf; src.loop = true; src.start();
+    return src;
+  },
+
+  whiteNoise() {
+    return d => {
+      for (let i = 0; i < d.length; i++) d[i] = random(-1, 1) * 0.5;
+    };
+  },
+
+  pinkNoise() {
+    return d => {
+      let b0=0,b1=0,b2=0,b3=0,b4=0,b5=0,b6=0;
+      for (let i = 0; i < d.length; i++) {
+        const w = random(-1, 1);
+        b0 = 0.99886*b0 + w*0.0555179;
+        b1 = 0.99332*b1 + w*0.0750759;
+        b2 = 0.96900*b2 + w*0.1538520;
+        b3 = 0.86650*b3 + w*0.3104856;
+        b4 = 0.55000*b4 + w*0.5329522;
+        b5 = -0.7616*b5 - w*0.0168980;
+        d[i] = (b0+b1+b2+b3+b4+b5+b6 + w*0.5362) * 0.11;
+        b6 = w*0.115926;
+      }
+    };
+  },
+
+  drip(speedVal, xNorm, intensity) {
+    const C = this.ctx;
+    if (!C) return;
+    const now = C.currentTime;
+    if (now - this.lastDrip < 0.07) return;
+    this.lastDrip = now;
+
+    const g = C.createGain();
+    const vol = 0.25 + 0.45 * intensity;
+    g.gain.setValueAtTime(vol, now);
+
+    const pan = C.createStereoPanner ? C.createStereoPanner() : null;
+    if (pan) {
+      pan.pan.value = constrain(xNorm * 2 - 1, -1, 1) * 0.8;
+      g.connect(pan); pan.connect(this.master);
+    } else {
+      g.connect(this.master);
+    }
+
+    if (this.dropLoaded) {
+      const src = C.createBufferSource();
+      src.buffer = this.dropBuffer;
+      src.playbackRate.value =
+        map(speedVal, 1.5, 14.5, 0.6, 1.7, true) * random(0.95, 1.05);
+      src.connect(g);
+      src.start(now);
+      g.gain.setTargetAtTime(0.0001, now + 0.05,
+                             this.dropBuffer.duration * 0.3);
+    } else {
+      const o = C.createOscillator(); o.type = 'sine';
+      const f0 = map(speedVal, 1.5, 14.5, 220, 1400, true) * random(0.95, 1.05);
+      o.frequency.setValueAtTime(f0, now);
+      o.frequency.exponentialRampToValueAtTime(f0 * 0.55, now + 0.12);
+      g.gain.setValueAtTime(vol * 0.3, now);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + random(0.15, 0.4));
+      o.connect(g);
+      o.start(now); o.stop(now + 0.5);
+    }
+  },
+
+  update(act, p, flick, dVal) {
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+    const ramp = (node, v, t = 0.08) =>
+      node.gain.setTargetAtTime(v, now, t);
+
+    const humBase = this.humLoaded ? 0.55 : 0.5;
+    const humFlick = this.humLoaded ? 0.6 : 3.0;
+
+    if (act === 1) {
+      ramp(this.humGain, humBase + (1 - flick) * humFlick, 0.02);
+      ramp(this.whiteGain, 0.16, 0.3);
+      ramp(this.pinkGain, 0, 0.3);
+      ramp(this.droneGain, 0, 0.3);
+    } else if (act === 2) {
+      const calm = constrain((dVal - 1.0) / 0.32, 0, 1);
+      ramp(this.humGain,
+           (humBase + (1 - flick) * humFlick) * (1 - calm * 0.95), 0.05);
+      ramp(this.whiteGain, 0.16 * (1 - calm), 0.4);
+      ramp(this.pinkGain, 0.30 * calm, 0.4);
+      this.pinkFilter.frequency.setTargetAtTime(600 + calm * 1800, now, 0.5);
+      ramp(this.droneGain, 0, 0.3);
+    } else {
+      const drain = constrain(p * 3, 0, 1);
+      ramp(this.humGain, 0, 0.2);
+      ramp(this.whiteGain, 0, 0.2);
+      ramp(this.pinkGain, 0.30 * (1 - drain), 0.25);
+      ramp(this.droneGain, 0.10 * drain * constrain((0.9 - p) / 0.1, 0, 1), 0.3);
+      if (p > 0.96) ramp(this.humGain, this.humLoaded ? 1.2 : 2.5, 0.01);
+    }
+  }
+};
+
+// ============================================================
+//  牆縫幾何
+// ============================================================
+function seamList() {
+  const bw = S * 0.42, bx = (S - bw) / 2, by = (S - bw) / 2;
+  return [
+    [0, 0, bx, by],
+    [S, 0, bx + bw, by],
+    [0, S, bx, by + bw],
+    [S, S, bx + bw, by + bw],
+    [bx, by, bx + bw, by],
+    [bx, by + bw, bx + bw, by + bw],
+    [bx, by, bx, by + bw],
+    [bx + bw, by, bx + bw, by + bw]
+  ];
+}
+
+function seamPoint() {
+  const seams = seamList();
+  const i = random() < 0.7 ? floor(random(4)) : 4 + floor(random(4));
+  const s = seams[i];
+  const t = random(0.1, 0.9);
+  return {
+    x: lerp(s[0], s[2], t),
+    y: lerp(s[1], s[3], t),
+    dir: atan2(s[3] - s[1], s[2] - s[0])
+  };
+}
+
+function buildCracks() {
+  cracks = [];
+  for (const s of seamList()) {
+    const pts = [];
+    const n = 28;
+    const perp = atan2(s[3] - s[1], s[2] - s[0]) + HALF_PI;
+    for (let i = 0; i <= n; i++) {
+      const t = i / n;
+      const x = lerp(s[0], s[2], t);
+      const y = lerp(s[1], s[3], t);
+      const o = (noise(x * 0.025, y * 0.025, seed * 0.01) - 0.5) * S * 0.014
+              * sin(t * PI);
+      pts.push({ x: x + cos(perp) * o, y: y + sin(perp) * o });
+    }
+    cracks.push(pts);
+  }
+}
+
+// ============================================================
+//  p5 主體
+// ============================================================
+function setup() {
+  S = min(windowWidth, windowHeight);
+  createCanvas(S, S);
+  pixelDensity(min(2, displayDensity()));
+  dripLayer = createGraphics(S, S);
+  dripLayer.pixelDensity(1);
+}
+
+function mousePressed() {
+  if (!started) {
+    started = true;
+    AU.init();
+    resetCycle();
+  }
+}
+
+function touchStarted() {
+  mousePressed();
+}
+
+function resetCycle() {
+  seed = floor(random(1e6));
+  randomSeed(seed);
+  noiseSeed(seed);
+  dripLayer.clear();
+  painters = [];
+  eventCount = 0;
+  finalD = 0;
+  crackDrawn = 0;
+  buildCracks();
+  cycleStart = millis();
+}
+
+function draw() {
+  if (!started) {
+    drawIntro();
+    return;
+  }
+
+  const t = millis() - cycleStart;
+  if (t > CYCLE) {
+    resetCycle();
+    return;
+  }
+
+  if (t < ACT1) {
+    drawBackrooms(t / ACT1, 1.0);
+    AU.update(1, t / ACT1, flickNow, 1.0);
+  } else if (t < ACT1 + ACT2) {
+    const p = (t - ACT1) / ACT2;
+    drawBackrooms(1, 1.0 - p * 0.85);
+    growDrips(p);
+    image(dripLayer, 0, 0);
+    const d = currentD(p);
+    if (p > 0.97) finalD = d;
+    AU.update(2, p, flickNow, d);
+  } else {
+    const p = (t - ACT1 - ACT2) / ACT3;
+    drawBackrooms(1, 0.1);
+    image(dripLayer, 0, 0);
+    drawInterrogation(p);
+    AU.update(3, p, flickNow, finalD || 1.32);
+  }
+}
+
+function drawIntro() {
+  background(13, 12, 8);
+  textAlign(CENTER, CENTER);
+  textFont('serif');
+  fill(214, 192, 96, 150 + 60 * sin(millis() * 0.003));
+  textSize(S * 0.034);
+  text('CLICK TO ENTER', S / 2, S / 2);
+  textSize(S * 0.016);
+  fill(160, 145, 90, 120);
+  text('(sound on)', S / 2, S * 0.57);
+}
+
+// ============================================================
+//  第一幕：後室
+// ============================================================
+function drawBackrooms(prog, flickerAmt) {
+  let flick = 1 - flickerAmt * 0.18 * (noise(frameCount * 0.3) > 0.62 ? 1 : 0)
+                - flickerAmt * 0.05 * noise(frameCount * 0.15);
+  flickNow = flick;
+
+  const wallY  = color(214 * flick, 192 * flick, 96 * flick);
+  const wallD  = color(168 * flick, 146 * flick, 62 * flick);
+  const carpet = color(150 * flick, 130 * flick, 58 * flick);
+  const ceil   = color(228 * flick, 212 * flick, 130 * flick);
+
+  noStroke();
+  const bw = S * 0.42;
+  const bx = (S - bw) / 2;
+  const by = (S - bw) / 2;
+
+  fill(ceil);
+  quad(0, 0, S, 0, bx + bw, by, bx, by);
+
+  fill(carpet);
+  quad(0, S, S, S, bx + bw, by + bw, bx, by + bw);
+
+  fill(wallD);
+  quad(0, 0, bx, by, bx, by + bw, 0, S);
+
+  fill(wallD);
+  quad(S, 0, S, S, bx + bw, by + bw, bx + bw, by);
+
+  fill(wallY);
+  rect(bx, by, bw, bw);
+
+  stroke(110 * flick, 92 * flick, 38 * flick, 70);
+  strokeWeight(max(1, S * 0.002));
+  line(0, 0, bx, by);
+  line(S, 0, bx + bw, by);
+  line(0, S, bx, by + bw);
+  line(S, S, bx + bw, by + bw);
+
+  noStroke();
+  for (let i = 0; i < 3; i++) {
+    const k = (i + 1) / 4;
+    const lw = lerp(S * 0.20, bw * 0.25, k);
+    const ly = lerp(0, by, k);
+    const cx1 = lerp(S * 0.28, bx + bw * 0.35, k);
+    const cx2 = lerp(S * 0.72, bx + bw * 0.65, k);
+    const glow = 255 * flick;
+    fill(glow, glow, glow * 0.88, 235);
+    rect(cx1 - lw / 2, ly + S * 0.012, lw, S * 0.022, 3);
+    rect(cx2 - lw / 2, ly + S * 0.012, lw, S * 0.022, 3);
+  }
+
+  if (frameCount % 2 === 0) {
+    noStroke();
+    for (let i = 0; i < 60; i++) {
+      fill(0, random(14));
+      rect(random(S), random(S), 2, 2);
+    }
+  }
+}
+
+// ============================================================
+//  第二幕：裂開 → 滲出 → 蔓延
+// ============================================================
+class Painter {
+  constructor() {
+    this.lift();
+  }
+
+  lift() {
+    const sp = seamPoint();
+    this.ox = sp.x;
+    this.oy = sp.y;
+    this.x = sp.x + random(-2, 2);
+    this.y = sp.y + random(-2, 2);
+    this.px = this.x;
+    this.py = this.y;
+    this.heading = sp.dir + (random() < 0.5 ? 0 : PI) + random(-0.5, 0.5);
+    this.speed = random(2, 6);
+    this.na = random(1000);
+    this.ns = random(1000);
+    this.life = floor(random(40, 220));
+    this.col = pickColor();
+  }
+
+  step() {
+    this.heading += (noise(this.na += 0.015) - 0.5) * 1.1;
+    this.speed = lerp(this.speed, 1.5 + noise(this.ns += 0.03) * 13, 0.12);
+
+    this.px = this.x;
+    this.py = this.y;
+    this.x += cos(this.heading) * this.speed;
+    this.y += sin(this.heading) * this.speed;
+
+    const dx = this.x - this.ox;
+    const dy = this.y - this.oy;
+
+    if (sqrt(dx * dx + dy * dy) > allowedRadius) {
+      this.heading = atan2(-dy, -dx) + random(-0.6, 0.6);
+    }
+
+    if (this.x < 0 || this.x > S || this.y < 0 || this.y > S) {
+      this.heading = atan2(this.oy - this.y, this.ox - this.x);
+    }
+
+    const w = map(this.speed, 1.5, 14.5, S * 0.009, S * 0.0012, true)
+            * random(0.7, 1.4);
+    const g = dripLayer;
+    g.stroke(this.col);
+    g.strokeWeight(w);
+    g.line(this.px, this.py, this.x, this.y);
+    eventCount++;
+
+    if (random() < map(this.speed, 2, 14, 0.01, 0.12, true)) {
+      g.noStroke();
+      g.fill(this.col);
+      const n = floor(random(2, 6));
+      for (let i = 0; i < n; i++) {
+        const sa = this.heading + random(-0.9, 0.9);
+        const sd = random(4, 26) * (S / 800);
+        g.ellipse(this.x + cos(sa) * sd, this.y + sin(sa) * sd,
+                  random(1, 4.5) * (S / 800));
+      }
+      AU.drip(this.speed, this.x / S, n / 6);
+    }
+
+    if (random() < 0.008) {
+      g.noStroke();
+      g.fill(this.col);
+      g.ellipse(this.x, this.y, random(4, 9) * (S / 800));
+      AU.drip(this.speed * 0.4, this.x / S, 1.0);
+    }
+
+    if (--this.life <= 0) this.lift();
+  }
+}
+
+let allowedRadius = 50;
+let growProgress = 0;
+
+function pickColor() {
+  let phase;
+  const p = growProgress;
+
+  if (p < 0.4) {
+    phase = 0;
+  } else if (p < 0.72) {
+    phase = random() < 0.25 ? 0 : 1;
+  } else {
+    phase = random() < 0.2 ? 1 : 2;
+  }
+
+  const arr = PALETTE[phase];
+  const c = color(random(arr));
+  c.setAlpha(225);
+  return c;
+}
+
+function growDrips(p) {
+  growProgress = p;
+
+  const crackTarget = constrain(p / 0.2, 0, 1);
+  if (crackDrawn < crackTarget) {
+    const g = dripLayer;
+    g.stroke(28, 22, 14, 200);
+    g.strokeWeight(max(1, S * 0.0016));
+    g.noFill();
+
+    for (const c of cracks) {
+      const i0 = floor(crackDrawn * (c.length - 1));
+      const i1 = floor(crackTarget * (c.length - 1));
+
+      for (let i = max(1, i0); i <= i1; i++) {
+        g.line(c[i - 1].x, c[i - 1].y, c[i].x, c[i].y);
+
+        if (random() < 0.3) {
+          const a = random(TWO_PI);
+          g.line(c[i].x, c[i].y,
+                 c[i].x + cos(a) * random(2, 7),
+                 c[i].y + sin(a) * random(2, 7));
+        }
+      }
+    }
+
+    crackDrawn = crackTarget;
+  }
+
+  const seep = constrain((p - 0.12) / 0.88, 0, 1);
+  allowedRadius = lerp(S * 0.012, S * 0.62, easeInOut(seep));
+
+  if (seep <= 0) return;
+
+  const want = 2 + floor(seep * 5.2);
+  while (painters.length < want) painters.push(new Painter());
+
+  const sub = 3;
+  for (const pt of painters) {
+    for (let i = 0; i < sub; i++) pt.step();
+  }
+}
+
+function easeInOut(x) {
+  return x * x * (3 - 2 * x);
+}
+
+function currentD(p) {
+  const base = lerp(1.0, 1.32, easeInOut(p));
+  return base + 0.015 * sin(millis() * 0.002) + 0.01 * (noise(millis() * 0.001) - 0.5);
+}
+
+// ============================================================
+//  第三幕：詰問（英文版）
+// ============================================================
+function drawInterrogation(p) {
+  noStroke();
+  fill(10, 9, 6, 175 * min(1, p * 3));
+  rect(0, 0, S, S);
+
+  const lines = [
+    'The calm you just felt',
+    `Fractal dimension D = ${(finalD || 1.32).toFixed(2)}, compiled from ${eventCount.toLocaleString()} generated events`,
+    'Was it real?'
+  ];
+
+  textAlign(CENTER, CENTER);
+
+  for (let i = 0; i < lines.length; i++) {
+    const tIn = 0.12 + i * 0.22;
+    let a = constrain((p - tIn) / 0.12, 0, 1);
+    a *= constrain((0.96 - p) / 0.08, 0, 1);
+
+    if (a <= 0) continue;
+
+    fill(236, 230, 214, 255 * a);
+
+    if (i === 1) {
+      textFont('monospace');
+      textSize(S * 0.020);
+    } else {
+      textFont('serif');
+      textSize(S * 0.046);
+    }
+
+    text(lines[i], S / 2, S * (0.40 + i * 0.10));
+  }
+
+  if (p > 0.96) {
+    const f = (p - 0.96) / 0.04;
+    fill(214, 192, 96, 255 * f);
+    rect(0, 0, S, S);
+  }
+}
+
+function windowResized() {
+  S = min(windowWidth, windowHeight);
+  resizeCanvas(S, S);
+  dripLayer = createGraphics(S, S);
+  dripLayer.pixelDensity(1);
+  if (started) resetCycle();
+}
+</script>
+</body>
+</html>
