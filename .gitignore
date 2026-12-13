@@ -52,3 +52,8 @@ crashlytics-build.properties
 .DS_Store
 Thumbs.db
 desktop.ini
+
+# 後台伺服器（含學生上傳的作品資料，不放進公開 repo）
+/QQQuest_CreativeVer/
+# 工具暫存
+.omc/
