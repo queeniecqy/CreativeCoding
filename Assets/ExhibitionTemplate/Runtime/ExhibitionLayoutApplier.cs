@@ -136,6 +136,9 @@ public class ExhibitionLayoutApplier : MonoBehaviour
         foreach (var work in works.Values)
             foreach (Transform part in work)
             {
+                // 學生 branch 若又放了內建 Cube 當板子，換成前後兩面貼圖都正的網格
+                if (part.name.StartsWith(BoardPrefix) || part.name.StartsWith(LabelPrefix))
+                    ExhibitBoardMesh.Fix(part.GetComponent<MeshFilter>());
                 var video = part.GetComponent<VideoPlayer>();
                 var r = part.GetComponent<Renderer>();
                 if (video == null || r == null || !part.name.StartsWith(BoardPrefix) || part.GetComponent<ProximityVideo>() != null) continue;

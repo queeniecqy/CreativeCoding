@@ -22,6 +22,7 @@ public static class ExhibitionTemplateBuilder
     public const string Root = "Assets/ExhibitionTemplate";
     public const string ScenePath = Root + "/ExhibitionTemplate.unity";
     public const string MatDir = Root + "/Materials";
+    public const string BoardMeshPath = Root + "/Meshes/展板.asset"; // 前後兩面貼圖都正的板子網格
     const string KeyVisual = "主視覺";
     static readonly string[] GroupNames = { "group1", "group2", "group3" };
 
@@ -327,6 +328,10 @@ public static class ExhibitionTemplateBuilder
         go.transform.localRotation = localRot;
         go.transform.localScale = localScale;
         go.GetComponent<MeshRenderer>().sharedMaterial = mat;
+        // 內建 Cube 從 -Z 看貼圖是倒的，換成前後兩面都正的展板網格
+        var board = AssetDatabase.LoadAssetAtPath<Mesh>(BoardMeshPath);
+        if (board != null) go.GetComponent<MeshFilter>().sharedMesh = board;
+        else Debug.LogWarning("找不到 " + BoardMeshPath + "，展板先用內建 Cube（背面貼圖會倒）");
         return go;
     }
 
@@ -402,7 +407,7 @@ public static class ExhibitionTemplateBuilder
         var mf = go.GetComponent<MeshFilter>();
         if (mf == null || mf.sharedMesh == null || go.GetComponent<MeshRenderer>() == null) return false;
         var m = mf.sharedMesh.name;
-        return m == "Cube" || m == "Quad" || m == "Plane";
+        return m == "Cube" || m == "Quad" || m == "Plane" || m == ExhibitBoardMesh.MeshName;
     }
 
     static bool IsLabel(string name) => name.Trim().StartsWith("ui", System.StringComparison.OrdinalIgnoreCase);
