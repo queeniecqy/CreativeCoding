@@ -35,6 +35,7 @@ public class ExhibitionTextureData
     public string slot;                      // "board" = 展板, "label" = 說明牌
     public string file;                      // 貼圖資料夾裡的檔名
     public bool fit = true;                  // 依圖片比例調整板子
+    public string video;                     // 影片檔名（選填，只有展板）；頭顯靠近才播放，平常顯示 file 的圖片
 }
 
 /// <summary>
@@ -59,8 +60,12 @@ public class ExhibitionLayoutApplier : MonoBehaviour
         public string file;
         public Material material;
         public readonly List<(Renderer renderer, Material original)> renderers = new List<(Renderer, Material)>();
-        public readonly List<VideoPlayer> pausedVideos = new List<VideoPlayer>();
+        public readonly List<Behaviour> paused = new List<Behaviour>();          // 被後台貼圖取代的場景影片
+        public string video;
+        public readonly List<GameObject> videoObjects = new List<GameObject>();  // 後台影片（每個展板一個）
     }
+
+    const string VideoObjectName = "後台影片";
 
     readonly Dictionary<string, Target> targets = new Dictionary<string, Target>();
     readonly Dictionary<string, Transform> works = new Dictionary<string, Transform>();
@@ -98,6 +103,17 @@ public class ExhibitionLayoutApplier : MonoBehaviour
                 foreach (Transform part in work) Register(path + "/" + part.name, part);
             }
         }
+
+        // 場景裡的展板影片一律改成「頭顯靠近才播放」；沒有靜止圖的會自動擷取第一格
+        foreach (var work in works.Values)
+            foreach (Transform part in work)
+            {
+                var video = part.GetComponent<VideoPlayer>();
+                var r = part.GetComponent<Renderer>();
+                if (video == null || r == null || !part.name.StartsWith(BoardPrefix) || part.GetComponent<ProximityVideo>() != null) continue;
+                bool hasStill = r.sharedMaterial != null && r.sharedMaterial.HasProperty("_BaseMap") && r.sharedMaterial.GetTexture("_BaseMap") != null;
+                part.gameObject.AddComponent<ProximityVideo>().Setup(video, r, !hasStill);
+            }
     }
 
     void Register(string path, Transform t)
@@ -248,7 +264,13 @@ public class ExhibitionLayoutApplier : MonoBehaviour
                 Restore(kv.Key);
                 continue;
             }
-            SetTexture(kv.Key, kv.Value, tex);
+            string videoPath = null;
+            if (kv.Value.slot == "board" && !string.IsNullOrEmpty(kv.Value.video))
+            {
+                videoPath = VideoPath(kv.Value.video);
+                if (videoPath == null && !missing.Contains(kv.Value.video)) missing.Add(kv.Value.video);   // 沒影片也照樣顯示圖片
+            }
+            SetTexture(kv.Key, kv.Value, tex, videoPath);
             if (loadedNow) yield return null; // 解碼大圖會卡一下，一幀最多解一張
         }
 
@@ -264,7 +286,7 @@ public class ExhibitionLayoutApplier : MonoBehaviour
         return works[workPath].Cast<Transform>().Where(t => t.name.StartsWith(prefix) && t.GetComponent<Renderer>() != null);
     }
 
-    void SetTexture(string key, ExhibitionTextureData data, Texture2D tex)
+    void SetTexture(string key, ExhibitionTextureData data, Texture2D tex, string videoPath)
     {
         if (!overrides.TryGetValue(key, out var o))
         {
@@ -276,13 +298,10 @@ public class ExhibitionLayoutApplier : MonoBehaviour
                 o.renderers.Add((r, r.sharedMaterial));
                 r.sharedMaterial = o.material;
 
-                var video = part.GetComponent<VideoPlayer>();
-                if (video != null && video.enabled)
-                {
-                    video.enabled = false;
-                    r.SetPropertyBlock(null); // 影片會透過 property block 蓋掉貼圖
-                    o.pausedVideos.Add(video);
-                }
+                // 場景原本的影片先停掉（先停 ProximityVideo，它會清掉蓋在貼圖上的影片畫面）
+                foreach (var b in new Behaviour[] { part.GetComponent<ProximityVideo>(), part.GetComponent<VideoPlayer>() })
+                    if (b != null && b.enabled) { b.enabled = false; o.paused.Add(b); }
+                r.SetPropertyBlock(null);
             }
             if (o.renderers.Count == 0) return;
             overrides[key] = o;
@@ -291,6 +310,7 @@ public class ExhibitionLayoutApplier : MonoBehaviour
         o.file = data.file;
         o.material.SetTexture("_BaseMap", tex);
         o.material.SetColor("_BaseColor", Color.white);
+        SetVideo(o, videoPath);
 
         if (!data.fit) return;
         foreach (var (r, _) in o.renderers)
@@ -308,9 +328,57 @@ public class ExhibitionLayoutApplier : MonoBehaviour
     {
         if (!overrides.TryGetValue(key, out var o)) return;
         foreach (var (r, original) in o.renderers) if (r != null) r.sharedMaterial = original;
-        foreach (var v in o.pausedVideos) if (v != null) v.enabled = true;
+        SetVideo(o, null);
+        for (int i = o.paused.Count - 1; i >= 0; i--)   // 反過來：先開 VideoPlayer，再開 ProximityVideo
+            if (o.paused[i] != null) o.paused[i].enabled = true;
         Destroy(o.material);
         overrides.Remove(key);
+    }
+
+    /// 後台影片：每個展板底下一個子物件，放 VideoPlayer + 3D 音源 + ProximityVideo。
+    /// 影片比例沿用圖片（板子大小依圖片決定），所以圖片最好用影片裡的一格。
+    void SetVideo(Override o, string videoPath)
+    {
+        if (o.video == videoPath) return;
+        foreach (var go in o.videoObjects)
+            if (go != null)
+            {
+                go.SetActive(false);   // 立刻停：Destroy 要到這一幀結束才執行，晚清的 property block 會蓋掉場景影片的靜止畫面
+                Destroy(go);
+            }
+        o.videoObjects.Clear();
+        o.video = videoPath;
+        if (videoPath == null) return;
+
+        foreach (var (r, _) in o.renderers)
+        {
+            var go = new GameObject(VideoObjectName);
+            go.transform.SetParent(r.transform, false);
+            var audio = go.AddComponent<AudioSource>();
+            audio.playOnAwake = false;
+            audio.spatialBlend = 1f;                    // 聲音從作品的位置傳出來
+            audio.rolloffMode = AudioRolloffMode.Linear;
+            audio.minDistance = 1f;
+            audio.maxDistance = 4f;
+            var vp = go.AddComponent<VideoPlayer>();
+            vp.playOnAwake = false;
+            vp.source = VideoSource.Url;
+            vp.url = videoPath;
+            vp.isLooping = true;
+            vp.audioOutputMode = VideoAudioOutputMode.AudioSource;
+            vp.controlledAudioTrackCount = 1;
+            vp.EnableAudioTrack(0, true);
+            vp.SetTargetAudioSource(0, audio);
+            go.AddComponent<ProximityVideo>().Setup(vp, r, false);   // 靜止時顯示後台上傳的圖片
+            o.videoObjects.Add(go);
+        }
+    }
+
+    string VideoPath(string file)
+    {
+        if (Path.GetFileName(file) != file) return null;   // 只接受純檔名
+        var path = Path.Combine(TextureDir, file);
+        return File.Exists(path) ? path : null;
     }
 
     Texture2D LoadTexture(string file, out bool loadedNow)
