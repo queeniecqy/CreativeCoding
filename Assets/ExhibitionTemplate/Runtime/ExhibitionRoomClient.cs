@@ -232,6 +232,7 @@ public class ExhibitionRoomClient : MonoBehaviour
                 parts = kv.Value.Cast<Transform>()
                     .Where(t => t.name.StartsWith(ExhibitionLayoutApplier.BoardPrefix) || t.name.StartsWith(ExhibitionLayoutApplier.LabelPrefix))
                     .Select(t => t.name).ToList(),
+                poses = applier.Origins(kv.Key),   // 場景原始狀態，後台存成錨點
             });
         }
         return s;
@@ -244,7 +245,7 @@ public class ExhibitionRoomClient : MonoBehaviour
     [Serializable] class Heartbeat { public string device_id; }
     [Serializable] class StateMsg { public string message_type = "exhibition_state"; public State exhibition_state; }
     [Serializable] class State { public string device_id, package, app_version; public List<WorkInfo> works = new List<WorkInfo>(); }
-    [Serializable] class WorkInfo { public string path, title, artist; public List<string> parts; }
+    [Serializable] class WorkInfo { public string path, title, artist; public List<string> parts; public List<ExhibitionPose> poses; }
     [Serializable] class AppliedMsg { public string message_type = "exhibition_applied"; public Applied exhibition_applied; }
     [Serializable] class Applied { public string device_id; public int revision; public List<string> missing_textures; }
     [Serializable] class LayoutMsg { public string message_type; public ExhibitionLayoutData exhibition_layout; }

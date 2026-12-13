@@ -26,6 +26,27 @@ public class ExhibitionTargetData
     public Vector3 position;                 // 位移（公尺）
     public Vector3 rotation;                 // 旋轉（度）
     public float scale = 1f;                 // 縮放倍率
+
+    // 錨點：後台第一次調整這個項目時，Unity 場景裡它的原始狀態（由 catalog 回報、後台存起來）。
+    // 有錨點時，微調以「當時的原始狀態」為準，之後場景裡的物件被移動、縮放也不影響最後的位置（等於記絕對座標）。
+    public bool hasAnchor;
+    public Vector3 anchorPosition;           // 當時的 localPosition
+    public Quaternion anchorRotation;        // 當時的 localRotation
+    public Vector3 anchorScale;              // 當時的 localScale（也是依圖片比例調整時的上限）
+    public Vector3 anchorParentPosition;     // 當時父物件在展場（BackendOffset）座標系的位置
+    public Quaternion anchorParentRotation;  // 當時父物件在展場座標系的旋轉
+}
+
+/// 場景裡某個項目的原始狀態，回報給後台當錨點（欄位名稱對應後台 layout 的 anchor）
+[Serializable]
+public class ExhibitionPose
+{
+    public string path;
+    public Vector3 position;
+    public Quaternion rotation;
+    public Vector3 scale;
+    public Vector3 parent_position;
+    public Quaternion parent_rotation;
 }
 
 [Serializable]
@@ -41,8 +62,9 @@ public class ExhibitionTextureData
 /// <summary>
 /// 把後台送來的設定套到展場上。
 ///
-/// 規則：所有數值都是「相對於場景原始狀態的微調」，每次收到的都是完整狀態，
+/// 規則：所有數值都是「相對於原始狀態的微調」，每次收到的都是完整狀態，
 /// 一律用「原始值 + 微調」重新計算，所以重複套用不會累加；沒列到的物件會回到原始狀態。
+/// 有錨點的項目，原始值用的是錨點（後台開始調整那時的場景狀態），而不是現在場景裡的值。
 ///
 /// 展場整體的微調不直接改 exhibition，而是在它底下插入一層 BackendOffset。
 /// 因為 MRUKFloorCenterAligner 會在執行時設定 exhibition 的世界座標、並記錄搖桿調整的高度，
@@ -53,7 +75,12 @@ public class ExhibitionLayoutApplier : MonoBehaviour
     public const string BoardPrefix = "展板";
     public const string LabelPrefix = "說明牌";
 
-    class Target { public Transform t; public Vector3 pos, scale; public Quaternion rot; }
+    class Target
+    {
+        public Transform t;
+        public Vector3 pos, scale; public Quaternion rot;      // 場景原始的 local 值
+        public Vector3 parentPos; public Quaternion parentRot; // 父物件原始狀態，在展場座標系
+    }
 
     class Override
     {
@@ -73,6 +100,7 @@ public class ExhibitionLayoutApplier : MonoBehaviour
     readonly Dictionary<string, Vector2> fitted = new Dictionary<string, Vector2>();         // 部件路徑 → 依圖片比例調整後的寬高
     readonly Dictionary<string, Texture2D> textureCache = new Dictionary<string, Texture2D>();
     readonly HashSet<string> addedWorks = new HashSet<string>();
+    readonly Dictionary<string, Vector3> anchoredSlots = new Dictionary<string, Vector3>();  // 有錨點的部件：依圖片比例調整時用錨點的大小
     static readonly Color BlankColor = new Color(0.92f, 0.92f, 0.92f, 1f);   // 新增作品還沒貼圖時的顏色
     Coroutine running;
 
@@ -118,9 +146,25 @@ public class ExhibitionLayoutApplier : MonoBehaviour
 
     void Register(string path, Transform t)
     {
-        if (!targets.ContainsKey(path))
-            targets[path] = new Target { t = t, pos = t.localPosition, rot = t.localRotation, scale = t.localScale };
+        if (targets.ContainsKey(path)) return;
+        // 只在場景還是原始狀態時呼叫（Init、新增作品），父物件此時還沒被後台移動
+        var parent = t.parent;
+        targets[path] = new Target
+        {
+            t = t, pos = t.localPosition, rot = t.localRotation, scale = t.localScale,
+            parentPos = Pivot.InverseTransformPoint(parent.position),
+            parentRot = Quaternion.Inverse(Pivot.rotation) * parent.rotation,
+        };
     }
+
+    /// 作品（及其部件）的原始狀態，回報給後台當錨點
+    public List<ExhibitionPose> Origins(string workPath) =>
+        targets.Where(kv => kv.Key == workPath || kv.Key.StartsWith(workPath + "/"))
+            .Select(kv => new ExhibitionPose
+            {
+                path = kv.Key, position = kv.Value.pos, rotation = kv.Value.rot, scale = kv.Value.scale,
+                parent_position = kv.Value.parentPos, parent_rotation = kv.Value.parentRot,
+            }).ToList();
 
     /// <summary>套用設定。onDone 參數：裝置上找不到或無法讀取的貼圖檔名。</summary>
     public void Apply(ExhibitionLayoutData layout, Action<List<string>> onDone)
@@ -129,6 +173,9 @@ public class ExhibitionLayoutApplier : MonoBehaviour
         Pivot.localPosition = layout.position;
         Pivot.localRotation = Quaternion.Euler(layout.rotation);
         SyncAddedWorks(layout.added);
+        anchoredSlots.Clear();
+        foreach (var a in layout.targets)
+            if (a.path != null && a.hasAnchor && a.anchorScale.x > 0f && a.anchorScale.y > 0f) anchoredSlots[a.path] = a.anchorScale;
         ApplyTransforms(layout);
         running = StartCoroutine(ApplyTextures(layout, onDone));
     }
@@ -142,20 +189,47 @@ public class ExhibitionLayoutApplier : MonoBehaviour
         {
             var target = kv.Value;
             adjust.TryGetValue(kv.Key, out var a);
-            var scale = target.scale;
+
+            // 原始狀態：有錨點用錨點，沒有就用現在場景裡的值
+            Vector3 pos = target.pos, scale = target.scale;
+            Quaternion rot = target.rot, turn = Quaternion.identity;
+            Vector3 shift = Vector3.zero;
+            if (a != null && a.hasAnchor && ValidRotation(a.anchorRotation) && ValidRotation(a.anchorParentRotation))
+            {
+                pos = a.anchorPosition;
+                rot = a.anchorRotation;
+                if (a.anchorScale.x > 0f && a.anchorScale.y > 0f) scale = a.anchorScale;
+                // 父物件從錨點那時到現在的變化（被別的 branch 移動、旋轉），反過來補回去。
+                // 父物件自己也有錨點時，它的「原始狀態」是它的錨點（實際位置不受場景改動影響），不是場景裡的值
+                var parentPos = target.parentPos;
+                var parentRot = target.parentRot;
+                int cut = kv.Key.LastIndexOf('/');
+                if (cut > 0 && adjust.TryGetValue(kv.Key.Substring(0, cut), out var pa) && pa.hasAnchor
+                    && ValidRotation(pa.anchorRotation) && ValidRotation(pa.anchorParentRotation))
+                {
+                    parentPos = pa.anchorParentPosition + pa.anchorParentRotation * pa.anchorPosition;
+                    parentRot = pa.anchorParentRotation * pa.anchorRotation;
+                }
+                var inv = Quaternion.Inverse(parentRot);
+                turn = inv * a.anchorParentRotation;
+                shift = inv * (a.anchorParentPosition - parentPos);
+            }
             if (fitted.TryGetValue(kv.Key, out var wh)) scale = new Vector3(wh.x, wh.y, scale.z);
 
-            target.t.localPosition = target.pos + (a != null ? a.position : Vector3.zero);
+            // 位移、旋轉都在錨點當時的父物件座標系裡做，再換算到現在的父物件
+            target.t.localPosition = shift + turn * (pos + (a != null ? a.position : Vector3.zero));
             // 左乘：沿「群組」的座標軸旋轉，y 永遠是水平轉向，不受板子原本朝向影響
-            target.t.localRotation = a != null ? Quaternion.Euler(a.rotation) * target.rot : target.rot;
+            target.t.localRotation = turn * (a != null ? Quaternion.Euler(a.rotation) * rot : rot);
             target.t.localScale = scale * (a != null && a.scale > 0f ? a.scale : 1f);
         }
     }
 
+    static bool ValidRotation(Quaternion q) => q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w > 0.5f;
+
     // ───────── 後台新增的作品 ─────────
     //
     // 場景裡每組的作品件數是固定的；後台可以再加，這裡在執行時建出一組空白的展板 + 說明牌。
-    // 外觀（網格、材質、大小、說明牌相對位置）照抄同組一件原有作品，再交給後台貼圖、移動。
+    // 網格、材質照抄同組一件原有作品；位置與大小是固定值（不受場景改動影響，後台的微調才記得住），再交給後台貼圖、移動。
     // 只存在於連上後台的時候，不會寫回場景。
 
     void SyncAddedWorks(List<string> wanted)
@@ -181,12 +255,11 @@ public class ExhibitionLayoutApplier : MonoBehaviour
         var work = new GameObject(names[1]).transform;
         work.gameObject.layer = group.gameObject.layer;
         work.SetParent(group, false);
-        var original = targets[template];
-        work.localPosition = SpawnPosition(siblings);
-        work.localRotation = original.rot;
-        work.localScale = original.scale;
-        foreach (var prefix in new[] { BoardPrefix, LabelPrefix })
-            if (targets.TryGetValue(template + "/" + prefix, out var part)) CopyPart(part, work, prefix);
+        // 固定在展場座標（不是組別座標）：就算 branch 移動了組別物件，新增作品也不會跟著跑
+        work.localPosition = group.InverseTransformPoint(Pivot.TransformPoint(AddedSpawn));
+        work.localRotation = Quaternion.Inverse(group.rotation) * Pivot.rotation;
+        foreach (var (prefix, pos, size) in new[] { (BoardPrefix, Vector3.zero, AddedBoardSize), (LabelPrefix, AddedLabelOffset, AddedLabelSize) })
+            if (targets.TryGetValue(template + "/" + prefix, out var part)) CopyPart(part, work, prefix, pos, size);
 
         addedWorks.Add(path);
         works[path] = work;
@@ -195,16 +268,14 @@ public class ExhibitionLayoutApplier : MonoBehaviour
         Debug.Log($"[ExhibitionRoom] 新增作品 {path}（外觀參考 {template}）");
     }
 
-    /// 新作品出現的位置：同組原有作品的中心（展區中央），之後由後台移動。
-    /// 後台存的是「相對這個位置的微調」，所以同一個路徑每次都必須算出同一個點。
-    Vector3 SpawnPosition(List<string> siblings)
-    {
-        var sum = Vector3.zero;
-        foreach (var p in siblings) sum += targets[p].pos;
-        return sum / siblings.Count;
-    }
+    // 新作品出現的位置與大小。後台存的是「相對這裡的微調」，所以必須是固定值，
+    // 不能從場景裡其他作品算出來：別的 branch 移動作品時，新增作品才不會跟著跑。
+    static readonly Vector3 AddedSpawn = new Vector3(-0.24f, 1.48f, 0.31f);   // 展場座標，展區中央附近（= 目前組別座標的 (0, 1.8, -3)）
+    static readonly Vector2 AddedBoardSize = new Vector2(1.6f, 1.6f);
+    static readonly Vector2 AddedLabelSize = new Vector2(0.6f, 0.8f);
+    static readonly Vector3 AddedLabelOffset = new Vector3(-1.25f, -0.4f, 0f);
 
-    static void CopyPart(Target src, Transform work, string name)
+    static void CopyPart(Target src, Transform work, string name, Vector3 position, Vector2 size)
     {
         var mesh = src.t.GetComponent<MeshFilter>();
         var renderer = src.t.GetComponent<Renderer>();
@@ -213,9 +284,8 @@ public class ExhibitionLayoutApplier : MonoBehaviour
         var go = new GameObject(name) { layer = src.t.gameObject.layer };
         var t = go.transform;
         t.SetParent(work, false);
-        t.localPosition = src.pos;     // 用原始值：參考作品可能已經被後台移動或依圖片比例縮放過
-        t.localRotation = src.rot;
-        t.localScale = src.scale;
+        t.localPosition = position;
+        t.localScale = new Vector3(size.x, size.y, src.scale.z);   // 厚度照抄
         go.AddComponent<MeshFilter>().sharedMesh = mesh.sharedMesh;
         var r = go.AddComponent<MeshRenderer>();
         r.shadowCastingMode = renderer.shadowCastingMode;
@@ -316,7 +386,8 @@ public class ExhibitionLayoutApplier : MonoBehaviour
         foreach (var (r, _) in o.renderers)
         {
             var path = data.work + "/" + r.transform.name;
-            fitted[path] = Fit(targets[path].scale, (float)tex.width / tex.height);
+            var slot = anchoredSlots.TryGetValue(path, out var anchored) ? anchored : targets[path].scale;
+            fitted[path] = Fit(slot, (float)tex.width / tex.height);
         }
     }
 
