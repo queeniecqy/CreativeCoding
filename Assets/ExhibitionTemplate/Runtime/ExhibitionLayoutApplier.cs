@@ -16,6 +16,7 @@ public class ExhibitionLayoutData
     public Vector3 rotation;                 // 展場旋轉（度）
     public List<ExhibitionTargetData> targets = new List<ExhibitionTargetData>();
     public List<ExhibitionTextureData> textures = new List<ExhibitionTextureData>();
+    public List<string> added = new List<string>();  // 後台新增的作品 "group2/作品J"（場景裡沒有，執行時才建立）
 }
 
 [Serializable]
@@ -66,6 +67,8 @@ public class ExhibitionLayoutApplier : MonoBehaviour
     readonly Dictionary<string, Override> overrides = new Dictionary<string, Override>();   // "work|slot"
     readonly Dictionary<string, Vector2> fitted = new Dictionary<string, Vector2>();         // 部件路徑 → 依圖片比例調整後的寬高
     readonly Dictionary<string, Texture2D> textureCache = new Dictionary<string, Texture2D>();
+    readonly HashSet<string> addedWorks = new HashSet<string>();
+    static readonly Color BlankColor = new Color(0.92f, 0.92f, 0.92f, 1f);   // 新增作品還沒貼圖時的顏色
     Coroutine running;
 
     public Transform Pivot { get; private set; }
@@ -109,6 +112,7 @@ public class ExhibitionLayoutApplier : MonoBehaviour
         if (running != null) StopCoroutine(running); // 有更新的設定就放棄舊的
         Pivot.localPosition = layout.position;
         Pivot.localRotation = Quaternion.Euler(layout.rotation);
+        SyncAddedWorks(layout.added);
         ApplyTransforms(layout);
         running = StartCoroutine(ApplyTextures(layout, onDone));
     }
@@ -130,6 +134,99 @@ public class ExhibitionLayoutApplier : MonoBehaviour
             target.t.localRotation = a != null ? Quaternion.Euler(a.rotation) * target.rot : target.rot;
             target.t.localScale = scale * (a != null && a.scale > 0f ? a.scale : 1f);
         }
+    }
+
+    // ───────── 後台新增的作品 ─────────
+    //
+    // 場景裡每組的作品件數是固定的；後台可以再加，這裡在執行時建出一組空白的展板 + 說明牌。
+    // 外觀（網格、材質、大小、說明牌相對位置）照抄同組一件原有作品，再交給後台貼圖、移動。
+    // 只存在於連上後台的時候，不會寫回場景。
+
+    void SyncAddedWorks(List<string> wanted)
+    {
+        var want = new HashSet<string>(wanted ?? new List<string>());
+        foreach (var path in addedWorks.Where(p => !want.Contains(p)).ToList()) RemoveAddedWork(path);
+        foreach (var path in want)
+            if (!works.ContainsKey(path)) CreateAddedWork(path);   // 場景裡已經有同名作品就用場景的
+    }
+
+    void CreateAddedWork(string path)
+    {
+        var names = path.Split('/');
+        var group = names.Length == 2 ? Pivot.Find(names[0]) : null;
+        var siblings = works.Keys.Where(p => p.StartsWith(names[0] + "/") && !addedWorks.Contains(p)).ToList();
+        if (group == null || siblings.Count == 0 || string.IsNullOrWhiteSpace(names[1]))
+        {
+            Debug.LogWarning($"[ExhibitionRoom] 無法新增作品 {path}：找不到組別或同組沒有可參考的作品");
+            return;
+        }
+        var template = siblings.FirstOrDefault(p => targets.ContainsKey(p + "/" + LabelPrefix)) ?? siblings[0];
+
+        var work = new GameObject(names[1]).transform;
+        work.gameObject.layer = group.gameObject.layer;
+        work.SetParent(group, false);
+        var original = targets[template];
+        work.localPosition = SpawnPosition(siblings);
+        work.localRotation = original.rot;
+        work.localScale = original.scale;
+        foreach (var prefix in new[] { BoardPrefix, LabelPrefix })
+            if (targets.TryGetValue(template + "/" + prefix, out var part)) CopyPart(part, work, prefix);
+
+        addedWorks.Add(path);
+        works[path] = work;
+        Register(path, work);
+        foreach (Transform part in work) Register(path + "/" + part.name, part);
+        Debug.Log($"[ExhibitionRoom] 新增作品 {path}（外觀參考 {template}）");
+    }
+
+    /// 新作品出現的位置：同組原有作品的中心（展區中央），之後由後台移動。
+    /// 後台存的是「相對這個位置的微調」，所以同一個路徑每次都必須算出同一個點。
+    Vector3 SpawnPosition(List<string> siblings)
+    {
+        var sum = Vector3.zero;
+        foreach (var p in siblings) sum += targets[p].pos;
+        return sum / siblings.Count;
+    }
+
+    static void CopyPart(Target src, Transform work, string name)
+    {
+        var mesh = src.t.GetComponent<MeshFilter>();
+        var renderer = src.t.GetComponent<Renderer>();
+        if (mesh == null || renderer == null) return;
+
+        var go = new GameObject(name) { layer = src.t.gameObject.layer };
+        var t = go.transform;
+        t.SetParent(work, false);
+        t.localPosition = src.pos;     // 用原始值：參考作品可能已經被後台移動或依圖片比例縮放過
+        t.localRotation = src.rot;
+        t.localScale = src.scale;
+        go.AddComponent<MeshFilter>().sharedMesh = mesh.sharedMesh;
+        var r = go.AddComponent<MeshRenderer>();
+        r.shadowCastingMode = renderer.shadowCastingMode;
+        r.receiveShadows = renderer.receiveShadows;
+        var material = new Material(renderer.sharedMaterial) { name = "後台新增_" + name };
+        material.SetTexture("_BaseMap", null);
+        material.SetColor("_BaseColor", BlankColor);
+        r.sharedMaterial = material;
+    }
+
+    void RemoveAddedWork(string path)
+    {
+        Restore(path + "|board");
+        Restore(path + "|label");
+        if (works.TryGetValue(path, out var work) && work != null)
+        {
+            foreach (var r in work.GetComponentsInChildren<Renderer>()) Destroy(r.sharedMaterial);   // CopyPart 建的空白材質
+            Destroy(work.gameObject);
+        }
+        works.Remove(path);
+        addedWorks.Remove(path);
+        foreach (var key in targets.Keys.Where(k => k == path || k.StartsWith(path + "/")).ToList())
+        {
+            targets.Remove(key);
+            fitted.Remove(key);
+        }
+        Debug.Log($"[ExhibitionRoom] 移除後台新增的作品 {path}");
     }
 
     IEnumerator ApplyTextures(ExhibitionLayoutData layout, Action<List<string>> onDone)
