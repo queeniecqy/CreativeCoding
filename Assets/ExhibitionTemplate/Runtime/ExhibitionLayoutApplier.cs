@@ -74,6 +74,8 @@ public class ExhibitionLayoutApplier : MonoBehaviour
 {
     public const string BoardPrefix = "展板";
     public const string LabelPrefix = "說明牌";
+    public const string PosterPrefix = "海報板";
+    const string KeyVisual = "主視覺";
 
     class Target
     {
@@ -92,6 +94,15 @@ public class ExhibitionLayoutApplier : MonoBehaviour
         public readonly List<GameObject> videoObjects = new List<GameObject>();  // 後台影片（每個展板一個）
     }
 
+    /// posts/N 底下的海報板：一律顯示 groupN/主視覺 展板的圖
+    class Poster
+    {
+        public Renderer r;
+        public string work;
+        public Material original;
+        public Vector3 scale;
+    }
+
     const string VideoObjectName = "後台影片";
 
     readonly Dictionary<string, Target> targets = new Dictionary<string, Target>();
@@ -100,6 +111,7 @@ public class ExhibitionLayoutApplier : MonoBehaviour
     readonly Dictionary<string, Vector2> fitted = new Dictionary<string, Vector2>();         // 部件路徑 → 依圖片比例調整後的寬高
     readonly Dictionary<string, Texture2D> textureCache = new Dictionary<string, Texture2D>();
     readonly HashSet<string> addedWorks = new HashSet<string>();
+    readonly List<Poster> posters = new List<Poster>();
     readonly Dictionary<string, Vector3> anchoredSlots = new Dictionary<string, Vector3>();  // 有錨點的部件：依圖片比例調整時用錨點的大小
     static readonly Color BlankColor = new Color(0.92f, 0.92f, 0.92f, 1f);   // 新增作品還沒貼圖時的顏色
     Coroutine running;
@@ -145,6 +157,42 @@ public class ExhibitionLayoutApplier : MonoBehaviour
                 bool hasStill = r.sharedMaterial != null && r.sharedMaterial.HasProperty("_BaseMap") && r.sharedMaterial.GetTexture("_BaseMap") != null;
                 part.gameObject.AddComponent<ProximityVideo>().Setup(video, r, !hasStill);
             }
+
+        // 海報：posts/1、2、3 對應 group1、2、3 的主視覺
+        var posts = Pivot.Find("posts");
+        if (posts != null)
+            foreach (Transform post in posts)
+            {
+                var work = "group" + post.name + "/" + KeyVisual;
+                if (!works.ContainsKey(work)) continue;
+                foreach (var r in post.GetComponentsInChildren<Renderer>(true))
+                    if (r.name.StartsWith(PosterPrefix))
+                        posters.Add(new Poster { r = r, work = work, original = r.sharedMaterial, scale = r.transform.localScale });
+            }
+        SyncPosters();
+    }
+
+    /// 海報跟主視覺展板用同一個材質（同一張圖），並依圖片比例縮在海報原本的框內。
+    /// 主視覺還沒有圖時，海報維持場景原本的樣子。
+    void SyncPosters()
+    {
+        foreach (var p in posters)
+        {
+            if (p.r == null) continue;
+            var board = Parts(p.work, "board").Select(t => t.GetComponent<Renderer>()).FirstOrDefault();
+            var mat = board != null ? board.sharedMaterial : null;
+            var tex = mat != null && mat.HasProperty("_BaseMap") ? mat.GetTexture("_BaseMap") : null;
+            if (tex == null)
+            {
+                p.r.sharedMaterial = p.original;
+                p.r.transform.localScale = p.scale;
+                continue;
+            }
+            p.r.sharedMaterial = mat;
+            var ps = p.r.transform.parent.localScale;   // 海報的寬高比例放在父物件 posts/N 上
+            var size = Fit(new Vector2(p.scale.x * ps.x, p.scale.y * ps.y), (float)tex.width / tex.height);
+            p.r.transform.localScale = new Vector3(size.x / ps.x, size.y / ps.y, p.scale.z);
+        }
     }
 
     void Register(string path, Transform t)
@@ -384,6 +432,7 @@ public class ExhibitionLayoutApplier : MonoBehaviour
         o.material.SetTexture("_BaseMap", tex);
         o.material.SetColor("_BaseColor", Color.white);
         SetVideo(o, videoPath);
+        SyncPosters();
 
         if (!data.fit) return;
         foreach (var (r, _) in o.renderers)
@@ -405,8 +454,9 @@ public class ExhibitionLayoutApplier : MonoBehaviour
         SetVideo(o, null);
         for (int i = o.paused.Count - 1; i >= 0; i--)   // 反過來：先開 VideoPlayer，再開 ProximityVideo
             if (o.paused[i] != null) o.paused[i].enabled = true;
-        Destroy(o.material);
         overrides.Remove(key);
+        SyncPosters();   // 先讓海報換回來，再刪材質，海報才不會指到已刪除的材質
+        Destroy(o.material);
     }
 
     /// 後台影片：每個展板底下一個子物件，放 VideoPlayer + 3D 音源 + ProximityVideo。
