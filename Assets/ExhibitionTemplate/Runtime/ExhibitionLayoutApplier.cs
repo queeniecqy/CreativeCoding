@@ -82,6 +82,7 @@ public class ExhibitionLayoutApplier : MonoBehaviour
         public Transform t;
         public Vector3 pos, scale; public Quaternion rot;      // 場景原始的 local 值
         public Vector3 parentPos; public Quaternion parentRot; // 父物件原始狀態，在展場座標系
+        public bool selfMoving;                                // 位置由自己的腳本控制（帶路立方體），後台不碰
     }
 
     class Override
@@ -205,6 +206,7 @@ public class ExhibitionLayoutApplier : MonoBehaviour
             t = t, pos = t.localPosition, rot = t.localRotation, scale = t.localScale,
             parentPos = Pivot.InverseTransformPoint(parent.position),
             parentRot = Quaternion.Inverse(Pivot.rotation) * parent.rotation,
+            selfMoving = t.GetComponent<CubeGuide>() != null,
         };
     }
 
@@ -239,6 +241,7 @@ public class ExhibitionLayoutApplier : MonoBehaviour
         foreach (var kv in targets)
         {
             var target = kv.Value;
+            if (target.selfMoving) continue;   // 帶路途中收到設定時，不能把立方體拉回入口；要搬就搬整件作品
             adjust.TryGetValue(kv.Key, out var a);
 
             // 原始狀態：有錨點用錨點，沒有就用現在場景裡的值
