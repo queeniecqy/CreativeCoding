@@ -58031,8 +58031,8 @@ Transform:
   m_GameObject: {fileID: 1024970023}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 1.7309, y: 2.06, z: -3.25}
-  m_LocalScale: {x: 2.6161427, y: 2.2402742, z: 1}
+  m_LocalPosition: {x: 1.67, y: 2.06, z: -3.25}
+  m_LocalScale: {x: 2.3545284, y: 2.0162468, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
   m_Father: {fileID: 2073396977}
@@ -58061,8 +58061,8 @@ Transform:
   m_GameObject: {fileID: 1249538069}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 1.7309, y: 2.06, z: -2.57}
-  m_LocalScale: {x: 2.6161427, y: 2.2402742, z: 1}
+  m_LocalPosition: {x: 1.67, y: 2.06, z: -2.57}
+  m_LocalScale: {x: 2.3545284, y: 2.0162468, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
   m_Father: {fileID: 2073396977}
@@ -58076,8 +58076,8 @@ Transform:
   m_GameObject: {fileID: 1435651471}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 1.7309, y: 2.06, z: -0.65}
-  m_LocalScale: {x: 2.6161427, y: 2.2402742, z: 1}
+  m_LocalPosition: {x: 1.67, y: 2.06, z: -0.65}
+  m_LocalScale: {x: 2.3545284, y: 2.0162468, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
   m_Father: {fileID: 2073396977}
@@ -58136,8 +58136,8 @@ Transform:
   m_GameObject: {fileID: 2058750695}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 1.7309, y: 2.06, z: -1.61}
-  m_LocalScale: {x: 2.6161427, y: 2.2402742, z: 1}
+  m_LocalPosition: {x: 1.67, y: 2.06, z: -1.61}
+  m_LocalScale: {x: 2.3545284, y: 2.0162468, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
   m_Father: {fileID: 2073396977}
@@ -58271,7 +58271,7 @@ Transform:
   m_GameObject: {fileID: 900297030}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: -0.7071068, z: 0, w: 0.7071068}
-  m_LocalPosition: {x: -1.36, y: 0.0625, z: 6.1508}
+  m_LocalPosition: {x: -1.36, y: 0.0625, z: 6.2308}
   m_LocalScale: {x: 2.7384722, y: 2.201966, z: 0.008737203}
   m_ConstrainProportionsScale: 0
   m_Children: []

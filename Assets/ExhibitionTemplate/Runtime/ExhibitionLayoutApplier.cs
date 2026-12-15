@@ -276,6 +276,18 @@ public class ExhibitionLayoutApplier : MonoBehaviour
             target.t.localRotation = turn * (a != null ? Quaternion.Euler(a.rotation) * rot : rot);
             target.t.localScale = scale * (a != null && a.scale > 0f ? a.scale : 1f);
         }
+
+        // 整件作品縮放時以展板為中心，不是以作品原點為中心：
+        // 展板離原點很遠時（例如 group3/作品D 差 6.6 公尺），照原點放大會把板子推到牆後。
+        foreach (var kv in works)
+        {
+            if (!adjust.TryGetValue(kv.Key, out var a) || a.scale <= 0f || a.scale == 1f) continue;
+            var work = targets[kv.Key].t;
+            var board = work.Find(BoardPrefix);
+            if (board == null) continue;
+            var offset = Vector3.Scale(work.localScale / a.scale, board.localPosition);   // 沒縮放時，展板離作品原點多遠
+            work.localPosition += work.localRotation * offset * (1f - a.scale);
+        }
     }
 
     static bool ValidRotation(Quaternion q) => q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w > 0.5f;
