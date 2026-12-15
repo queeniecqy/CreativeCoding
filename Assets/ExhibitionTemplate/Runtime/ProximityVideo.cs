@@ -76,6 +76,15 @@ public class ProximityVideo : MonoBehaviour
     {
         if (player == null || target == null) return;
 
+        // 播放器被別的腳本關掉（例如作品F 的即時鐵皮取代了影片）：不要碰它，也把擷取的順位讓出來，
+        // 否則停用的播放器永遠不會回應，其他影片的靜止畫面會一直等不到。
+        if (!player.isActiveAndEnabled)
+        {
+            if (mode != Mode.Idle) StopVideo();
+            near = false;
+            return;
+        }
+
         // 沒有圖可顯示時，輪到自己就擷取第一格
         if (capturePoster && poster == null && mode == Mode.Idle && capturing == null)
         {

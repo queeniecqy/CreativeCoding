@@ -12,6 +12,8 @@ public class ArtworkSlideshow : MonoBehaviour
 
     Renderer targetRenderer;
     MaterialPropertyBlock propertyBlock;
+    int index;
+    bool ready;
 
     void Start()
     {
@@ -51,13 +53,26 @@ public class ArtworkSlideshow : MonoBehaviour
         propertyBlock = new MaterialPropertyBlock();
         targetRenderer.GetPropertyBlock(propertyBlock);
         propertyBlock.SetColor(BaseColor, Color.white);
-        ApplySlide(0);
+        ready = true;
+        OnEnable();
+    }
+
+    // 後台幫這個展板貼圖時會停用本元件、移除貼圖後再啟用。
+    // 停用元件不會自動停掉 coroutine，要自己停，否則下一張輪播會蓋掉後台的圖。
+    void OnEnable()
+    {
+        if (!ready) return;
+        ApplySlide(index);
         StartCoroutine(PlaySlides());
+    }
+
+    void OnDisable()
+    {
+        StopAllCoroutines();
     }
 
     IEnumerator PlaySlides()
     {
-        var index = 0;
         var wait = new WaitForSecondsRealtime(secondsPerSlide);
         while (true)
         {

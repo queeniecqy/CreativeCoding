@@ -419,8 +419,8 @@ public class ExhibitionLayoutApplier : MonoBehaviour
                 o.renderers.Add((r, r.sharedMaterial));
                 r.sharedMaterial = o.material;
 
-                // 場景原本的影片先停掉（先停 ProximityVideo，它會清掉蓋在貼圖上的影片畫面）
-                foreach (var b in new Behaviour[] { part.GetComponent<ProximityVideo>(), part.GetComponent<VideoPlayer>() })
+                // 場景原本的影片、輪播先停掉（先停 ProximityVideo，它會清掉蓋在貼圖上的影片畫面）
+                foreach (var b in new Behaviour[] { part.GetComponent<ProximityVideo>(), part.GetComponent<VideoPlayer>(), part.GetComponent<ArtworkSlideshow>() })
                     if (b != null && b.enabled) { b.enabled = false; o.paused.Add(b); }
                 r.SetPropertyBlock(null);
             }
