@@ -1,10 +1,11 @@
 // 作品I：帶路的立方體（第 1 組的導覽）
 //   原位：入口旁慢慢翻轉的大立方體，六面貼著組員的作品（圖片在「面/」，用同名檔案覆蓋就會更新）。
 //   領取：觀眾走近（activateRadius 內）就縮小跟上，開始導覽。
-//   帶路：照 stops 的順序飛到每件作品前方等觀眾；觀眾走到了（arriveRadius 內），就把那件作品的面轉向觀眾，
-//         停留 dwellSeconds 秒後前往下一件。全部看完後帶觀眾回入口。
+//   帶路：照 stops 的順序飛到每件作品前方，把那件作品的面轉向觀眾，輕輕「呼吸」等觀眾；
+//         觀眾用手把碰一下立方體（手把會震、立方體彈一下）才前往下一件。全部看完後帶觀眾回入口。
+//         autoAdvanceSeconds 大於 0 時，觀眾在旁邊待這麼久也會自動前往下一件（預設 0 = 只有碰了才走）。
 //   歸位：觀眾走回入口（dockRadius 內），或切換到其他組（group1 被關掉）時，回到原位。
-// 觀眾位置用 OVRCameraRig 的中央眼；沒有頭盔時（編輯器測試）用 Camera.main。
+// 觀眾位置用 OVRCameraRig 的中央眼；沒有頭盔時（編輯器測試）用 Camera.main，站在立方體旁按 E 代替用手把碰。
 
 using System;
 using System.Collections.Generic;
@@ -36,15 +37,26 @@ public class CubeGuide : MonoBehaviour
     public float dockRadius = 1.2f;
 
     [Header("帶路")]
-    [Tooltip("觀眾走到停留點多近算到達")]
+    [Tooltip("觀眾走到停留點多近算在旁邊（自動前往與編輯器按 E 用）")]
     public float arriveRadius = 1.8f;
-    [Tooltip("到達後停留幾秒再前往下一件")]
-    public float dwellSeconds = 10f;
+    [Tooltip("大於 0：觀眾在旁邊待這麼多秒也會自動前往下一件。0 = 只有碰了才走")]
+    public float autoAdvanceSeconds = 0f;
     [Tooltip("帶路時立方體的邊長（公尺）")]
-    public float guideSize = 0.25f;
+    public float guideSize = 0.18f;
+    [Tooltip("停留點最高到 group1 座標的這個高度（地板 y≈0.32；2.0 約離地 1.7 m，手把碰得到）。天花板的作品H 靠這個降下來")]
+    public float maxStopHeight = 2.0f;
     [Tooltip("移動的最高速度（公尺／秒）")]
     public float maxSpeed = 1.2f;
     public float bobAmplitude = 0.03f;
+
+    [Header("接觸")]
+    [Tooltip("從手把錨點往前多遠算是「前端」（公尺），和作品F、G 一樣")]
+    public float tipOffset = 0.07f;
+    [Tooltip("前端離立方體表面多近就算碰到（公尺）")]
+    public float touchMargin = 0.05f;
+    [Range(0f, 1f)] public float touchVibration = 0.6f;
+    [Tooltip("等觀眾碰的時候，立方體一縮一放的幅度")]
+    public float waitPulse = 0.06f;
 
     [Header("原位")]
     public Vector3 tumbleDegreesPerSecond = new Vector3(5f, 14f, 3f);
@@ -53,12 +65,17 @@ public class CubeGuide : MonoBehaviour
     State state = State.Docked;
     int stopIndex;
     float dwell;
-    bool armed = true, leftEntrance, recorded;
+    bool armed = true, leftEntrance, recorded, waiting, wasTouching;
     Vector3 dockLocalPos, dockLocalScale, velocity;
     Quaternion dockLocalRot;
     Transform head;
+    OVRCameraRig rig;
+    OVRInput.Controller buzzing = OVRInput.Controller.None;
+    float buzzTime;
 
-    public string StateName => state == State.Leading && stopIndex < stops.Count ? "帶路：" + stops[stopIndex].name : state.ToString();
+    public string StateName => state == State.Leading && stopIndex < stops.Count
+        ? "帶路：" + stops[stopIndex].name + (waiting ? "（等觀眾碰一下）" : "")
+        : state.ToString();
 
     void Awake()
     {
@@ -78,6 +95,8 @@ public class CubeGuide : MonoBehaviour
         state = State.Docked;
         velocity = Vector3.zero;
         armed = true;
+        waiting = wasTouching = false;
+        StopBuzz();
     }
 
     Vector3 DockWorld => transform.parent != null ? transform.parent.TransformPoint(dockLocalPos) : dockLocalPos;
@@ -85,7 +104,7 @@ public class CubeGuide : MonoBehaviour
     Transform Head()
     {
         if (head != null && head.gameObject.activeInHierarchy) return head;
-        var rig = FindAnyObjectByType<OVRCameraRig>();
+        if (rig == null) rig = FindAnyObjectByType<OVRCameraRig>();
         if (UnityEngine.XR.XRSettings.isDeviceActive && rig != null && rig.centerEyeAnchor != null) head = rig.centerEyeAnchor;
         else if (Camera.main != null) head = Camera.main.transform;
         return head;
@@ -100,6 +119,7 @@ public class CubeGuide : MonoBehaviour
         var headPos = h.position;
         float toDock = Flat(headPos, DockWorld);
         float dt = Time.deltaTime;
+        if (buzzing != OVRInput.Controller.None && (buzzTime -= dt) <= 0f) StopBuzz();
 
         if (state == State.Docked)
         {
@@ -122,7 +142,7 @@ public class CubeGuide : MonoBehaviour
 
         // 觀眾離開過入口之後再走回來：歸位
         if (toDock > rearmRadius) leftEntrance = true;
-        if (leftEntrance && toDock < dockRadius) { state = State.Docked; return; }
+        if (leftEntrance && toDock < dockRadius) { state = State.Docked; waiting = false; return; }
 
         Vector3 target;
         Transform show;
@@ -130,12 +150,19 @@ public class CubeGuide : MonoBehaviour
         {
             var s = stops[stopIndex];
             if (s.work == null) { Next(); return; }
-            target = s.work.position + s.work.forward * s.standOff;   // 展板 +Z 朝向觀眾
+            target = ReachableHeight(s.work.position + s.work.forward * s.standOff);   // 展板 +Z 朝向觀眾
             show = s.face != null ? s.face : titleFace;
-            if (Flat(headPos, target) < arriveRadius && Vector3.Distance(transform.position, target) < 0.3f)
+            waiting = Vector3.Distance(transform.position, target) < 0.3f;   // 到站了，等觀眾碰
+            bool touched = Touched(headPos);
+            if (waiting && touched)
+            {
+                Next();
+                transform.localScale = Vector3.one * guideSize * 1.35f;   // 彈一下，之後縮回帶路的大小
+            }
+            else if (waiting && autoAdvanceSeconds > 0f && Flat(headPos, target) < arriveRadius)
             {
                 dwell += dt;
-                if (dwell >= dwellSeconds) Next();
+                if (dwell >= autoAdvanceSeconds) Next();
             }
         }
         else
@@ -146,15 +173,68 @@ public class CubeGuide : MonoBehaviour
 
         target += Vector3.up * (Mathf.Sin(Time.time * 1.6f) * bobAmplitude);
         transform.position = Vector3.SmoothDamp(transform.position, target, ref velocity, 0.7f, maxSpeed);
-        transform.localScale = Vector3.Lerp(transform.localScale, Vector3.one * guideSize, 1f - Mathf.Exp(-4f * dt));
+        float size = guideSize * (waiting && state == State.Leading ? 1f + waitPulse * Mathf.Sin(Time.time * 4f) : 1f);   // 等人時輕輕呼吸
+        transform.localScale = Vector3.Lerp(transform.localScale, Vector3.one * size, 1f - Mathf.Exp(-4f * dt));
         if (show != null) FaceToward(show, headPos - transform.position, dt);
     }
 
     void Next()
     {
         dwell = 0f;
+        waiting = false;
         stopIndex++;
         if (stopIndex >= stops.Count) state = State.Returning;
+    }
+
+    // 停留點不要高過 maxStopHeight（group1 座標），觀眾才碰得到
+    Vector3 ReachableHeight(Vector3 world)
+    {
+        var group = transform.parent != null ? transform.parent.parent : null;   // 展板 → 作品I → group1
+        if (group == null) return world;
+        var local = group.InverseTransformPoint(world);
+        local.y = Mathf.Min(local.y, maxStopHeight);
+        return group.TransformPoint(local);
+    }
+
+    // 這一幀「剛碰到」立方體（手把前端進入立方體表面外 touchMargin 內；一直貼著不會重複算）
+    bool Touched(Vector3 headPos)
+    {
+        bool now = false;
+        var who = OVRInput.Controller.None;
+        float reach = transform.lossyScale.x * 0.6f + touchMargin;   // 立方體半邊長多一點（角落也碰得到）
+        if (UnityEngine.XR.XRSettings.isDeviceActive && rig != null)
+        {
+            foreach (var (anchor, ctrl) in new[] { (rig.leftControllerAnchor, OVRInput.Controller.LTouch), (rig.rightControllerAnchor, OVRInput.Controller.RTouch) })
+            {
+                if (anchor == null || !OVRInput.IsControllerConnected(ctrl)) continue;
+                var tip = anchor.position + anchor.forward * tipOffset;
+                if (Vector3.Distance(tip, transform.position) < reach) { now = true; who = ctrl; break; }
+            }
+        }
+#if ENABLE_INPUT_SYSTEM
+        else if (Application.isEditor)
+        {
+            var k = UnityEngine.InputSystem.Keyboard.current;
+            now = k != null && k.eKey.isPressed && Flat(headPos, transform.position) < arriveRadius;   // 編輯器：站在旁邊按 E
+        }
+#endif
+        bool rising = now && !wasTouching;
+        wasTouching = now;
+        if (rising && who != OVRInput.Controller.None)
+        {
+            StopBuzz();
+            OVRInput.SetControllerVibration(1f, touchVibration, who);
+            buzzing = who;
+            buzzTime = 0.12f;
+        }
+        return rising;
+    }
+
+    void StopBuzz()
+    {
+        if (buzzing == OVRInput.Controller.None) return;
+        OVRInput.SetControllerVibration(0f, 0f, buzzing);
+        buzzing = OVRInput.Controller.None;
     }
 
     // 讓指定的面朝向觀眾，而且圖片保持正立
