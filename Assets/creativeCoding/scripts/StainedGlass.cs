@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Rendering;
+using UnityEngine.SceneManagement;
 #if ENABLE_INPUT_SYSTEM
 using UnityEngine.InputSystem;
 #endif
@@ -13,6 +14,42 @@ using UnityEngine.InputSystem;
 [DisallowMultipleComponent]
 public class StainedGlass : MonoBehaviour
 {
+    // The shared scene contains a placeholder, not a serialized glass component.
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
+    private static void RegisterExhibit()
+    {
+        SceneManager.sceneLoaded -= InstallExhibit;
+        SceneManager.sceneLoaded += InstallExhibit;
+    }
+
+    private static void InstallExhibit(Scene scene, LoadSceneMode mode)
+    {
+        if (scene.path != "Assets/ExhibitionTemplate/ExhibitionTemplate.unity") return;
+        foreach (GameObject root in scene.GetRootGameObjects())
+        {
+            if (root.name != "exhibition") continue;
+            Transform slot = root.transform.Find("group1/作品G");
+            if (slot == null) continue;
+            Transform board = slot.Find("展板");
+            if (board == null || !board.TryGetComponent(out MeshRenderer display)) return;
+
+            StainedGlass glass = slot.GetComponentInChildren<StainedGlass>(true);
+            if (glass == null)
+            {
+                Transform mount = new GameObject("StainedGlass").transform;
+                mount.SetParent(slot, false);
+                mount.SetLocalPositionAndRotation(board.localPosition, board.localRotation);
+                glass = mount.gameObject.AddComponent<StainedGlass>();
+                glass.width = Mathf.Abs(board.localScale.x);
+                glass.height = Mathf.Abs(board.localScale.y);
+            }
+            glass.placeholder = display;
+            return;
+        }
+    }
+
+    private MeshRenderer placeholder;
+
     [Header("Artwork size (local units)")]
     public float width = 2.666666f;
     public float height = 2f;
@@ -31,8 +68,8 @@ public class StainedGlass : MonoBehaviour
     [Range(0f, 0.08f)] public float shardGap = 0.006f;
 
     [Header("Appearance")]
-    [Range(0.45f, 0.95f)] public float glassOpacity = 0.76f;
-    [Range(0f, 1f)] public float glassEmission = 0.12f;
+    [Range(0.25f, 0.8f)] public float glassOpacity = 0.55f;
+    [Range(0f, 1f)] public float glassEmission = 0.55f;
     [Range(0.002f, 0.025f)] public float leadWidth = 0.009f;
     public bool addShardEdgeHighlights = true;
 
@@ -59,8 +96,28 @@ public class StainedGlass : MonoBehaviour
 
     private void Start()
     {
-        CreateMaterials();
+        Shader shader = Shader.Find("Universal Render Pipeline/Lit");
+        if (shader == null) shader = Shader.Find("Universal Render Pipeline/Simple Lit");
+        if (shader == null)
+        {
+            Debug.LogError("StainedGlass: URP Lit or Simple Lit shader is required to render the glass.", this);
+            enabled = false;
+            return;
+        }
+
+        CreateMaterials(shader);
         BuildWindow();
+        // Leave the label intact. The solid board would also block rays and falling shards.
+        if (placeholder != null && panes.Count > 0)
+        {
+            placeholder.enabled = false;
+            if (placeholder.TryGetComponent(out BoxCollider solidBoard))
+                solidBoard.enabled = false;
+        }
+        // Only hide a legacy display surface belonging to this artwork.
+        foreach (Transform child in transform)
+            if (child.name == "Glass pane" && child.TryGetComponent(out MeshRenderer oldPane))
+                oldPane.enabled = false;
     }
 
     private void OnDestroy()
@@ -69,50 +126,64 @@ public class StainedGlass : MonoBehaviour
         runtimeMaterials.Clear();
     }
 
-    private Material NewMaterial(Color color, bool transparent)
+    private Material NewMaterial(Shader shader, Color color, bool transparent)
     {
-        Shader shader = Shader.Find("Universal Render Pipeline/Lit");
-        if (shader == null) shader = Shader.Find("Standard");
         Material m = new Material(shader);
         runtimeMaterials.Add(m);
         if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", color);
         if (m.HasProperty("_Color")) m.SetColor("_Color", color);
-        if (m.HasProperty("_Cull")) m.SetFloat("_Cull", 0f);
+        if (m.HasProperty("_Cull")) m.SetFloat("_Cull", (float)(transparent ? CullMode.Back : CullMode.Off));
         if (transparent)
         {
-            // Tinted transparent surface; this is not physically accurate refraction.
-            m.SetFloat("_Surface", 1f);
-            m.SetFloat("_Blend", 0f);
-            m.SetFloat("_SrcBlend", (float)BlendMode.SrcAlpha);
-            m.SetFloat("_DstBlend", (float)BlendMode.OneMinusSrcAlpha);
-            m.SetFloat("_ZWrite", 0f);
+            if (m.HasProperty("_Surface")) m.SetFloat("_Surface", 1f);
+            if (m.HasProperty("_Blend")) m.SetFloat("_Blend", 0f);
+            if (m.HasProperty("_SrcBlend")) m.SetFloat("_SrcBlend", (float)BlendMode.SrcAlpha);
+            if (m.HasProperty("_DstBlend")) m.SetFloat("_DstBlend", (float)BlendMode.OneMinusSrcAlpha);
+            if (m.HasProperty("_SrcBlendAlpha")) m.SetFloat("_SrcBlendAlpha", (float)BlendMode.One);
+            if (m.HasProperty("_DstBlendAlpha")) m.SetFloat("_DstBlendAlpha", (float)BlendMode.OneMinusSrcAlpha);
+            // Straight alpha: both tint and emission fade with _BaseColor.a.
+            if (m.HasProperty("_BlendModePreserveSpecular")) m.SetFloat("_BlendModePreserveSpecular", 0f);
+            if (m.HasProperty("_AlphaClip")) m.SetFloat("_AlphaClip", 0f);
+            if (m.HasProperty("_ZWrite")) m.SetFloat("_ZWrite", 0f);
+            if (m.HasProperty("_ReceiveShadows")) m.SetFloat("_ReceiveShadows", 0f);
             m.SetOverrideTag("RenderType", "Transparent");
             m.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+            m.EnableKeyword("_RECEIVE_SHADOWS_OFF");
+            m.SetShaderPassEnabled("ShadowCaster", false);
+            m.SetShaderPassEnabled("DepthOnly", false);
+            m.SetShaderPassEnabled("DepthNormals", false);
             m.DisableKeyword("_ALPHATEST_ON");
+            m.DisableKeyword("_ALPHAPREMULTIPLY_ON");
+            m.DisableKeyword("_ALPHAMODULATE_ON");
+            m.doubleSidedGI = true;
             m.renderQueue = (int)RenderQueue.Transparent;
         }
         return m;
     }
 
-    private void CreateMaterials()
+    private void CreateMaterials(Shader shader)
     {
-        leadMaterial = NewMaterial(new Color(.025f,.022f,.018f,1f), false);
-        leadMaterial.SetFloat("_Metallic", .72f);
-        leadMaterial.SetFloat("_Smoothness", .62f);
-        edgeMaterial = NewMaterial(new Color(.72f,.88f,1f,1f), false);
-        edgeMaterial.SetFloat("_Smoothness", .9f);
+        leadMaterial = NewMaterial(shader, new Color(.025f,.022f,.018f,1f), false);
+        if (leadMaterial.HasProperty("_Metallic")) leadMaterial.SetFloat("_Metallic", .72f);
+        if (leadMaterial.HasProperty("_Smoothness")) leadMaterial.SetFloat("_Smoothness", .62f);
+        edgeMaterial = NewMaterial(shader, new Color(.72f,.88f,1f,1f), false);
+        if (edgeMaterial.HasProperty("_Smoothness")) edgeMaterial.SetFloat("_Smoothness", .9f);
 
         glassMaterials = new Material[colors.Length];
         for (int i = 0; i < colors.Length; i++)
         {
             Color c = colors[i]; c.a = glassOpacity;
-            glassMaterials[i] = NewMaterial(c, true);
-            glassMaterials[i].SetFloat("_Metallic", .02f);
-            glassMaterials[i].SetFloat("_Smoothness", .96f);
+            glassMaterials[i] = NewMaterial(shader, c, true);
+            glassMaterials[i].name = $"Stained Glass {i + 1} #{ColorUtility.ToHtmlStringRGB(c)}";
+            if (glassMaterials[i].HasProperty("_Metallic")) glassMaterials[i].SetFloat("_Metallic", .02f);
+            if (glassMaterials[i].HasProperty("_Smoothness")) glassMaterials[i].SetFloat("_Smoothness", .92f);
             if (glassEmission > 0f && glassMaterials[i].HasProperty("_EmissionColor"))
             {
                 glassMaterials[i].EnableKeyword("_EMISSION");
-                glassMaterials[i].SetColor("_EmissionColor", new Color(c.r,c.g,c.b) * glassEmission);
+                Color tint = new Color(c.r, c.g, c.b);
+                // URP's HDR emission property takes linear values in a linear project.
+                if (QualitySettings.activeColorSpace == ColorSpace.Linear) tint = tint.linear;
+                glassMaterials[i].SetColor("_EmissionColor", tint * glassEmission);
             }
         }
     }
@@ -176,22 +247,43 @@ public class StainedGlass : MonoBehaviour
         obj.transform.localPosition = new Vector3(center.x, center.y, 0f);
 
         Mesh mesh = new Mesh { name = objectName + " Mesh" };
-        Vector3[] v = new Vector3[polygon.Count + 1];
+        // Opposite faces with independent normals. Backface culling blends only
+        // the visible face, just as it does on the closed, extruded shards.
+        int stride = polygon.Count + 1;
+        Vector3[] v = new Vector3[stride * 2];
+        Vector3[] normals = new Vector3[v.Length];
         v[0] = Vector3.zero;
+        normals[0] = Vector3.forward;
+        normals[stride] = Vector3.back;
         for (int i = 0; i < polygon.Count; i++)
         {
             Vector2 p = polygon[i] - center;
-            v[i+1] = new Vector3(p.x, p.y, 0f);
+            v[i+1] = v[stride+i+1] = new Vector3(p.x, p.y, 0f);
+            // Slightly curved highlights mimic uneven glass without moving the collider.
+            Vector2 tilt = p.normalized * .085f;
+            normals[i+1] = new Vector3(tilt.x, tilt.y, 1f).normalized;
+            normals[stride+i+1] = new Vector3(tilt.x, tilt.y, -1f).normalized;
         }
-        int[] t = new int[polygon.Count * 3];
+        int[] t = new int[polygon.Count * 6];
         for (int i = 0; i < polygon.Count; i++)
         {
-            t[i*3] = 0; t[i*3+1] = i+1; t[i*3+2] = (i+1)%polygon.Count+1;
+            int a = i + 1, b = (i + 1) % polygon.Count + 1;
+            int k = i * 6;
+            t[k] = 0; t[k+1] = a; t[k+2] = b;
+            t[k+3] = stride; t[k+4] = stride+b; t[k+5] = stride+a;
         }
-        mesh.vertices = v; mesh.triangles = t; mesh.RecalculateNormals(); mesh.RecalculateBounds();
+        mesh.vertices = v; mesh.triangles = t; mesh.normals = normals; mesh.RecalculateBounds();
         obj.AddComponent<MeshFilter>().sharedMesh = mesh;
-        obj.AddComponent<MeshRenderer>().sharedMaterial = material;
+        AttachGlassRenderer(obj, material);
         return obj;
+    }
+
+    private static void AttachGlassRenderer(GameObject obj, Material material)
+    {
+        MeshRenderer renderer = obj.AddComponent<MeshRenderer>();
+        renderer.sharedMaterial = material;
+        renderer.shadowCastingMode = ShadowCastingMode.Off;
+        renderer.receiveShadows = false;
     }
 
     private GameObject CreateLine(Vector2 a, Vector2 b, float w, Material material, Transform parent)
@@ -269,7 +361,11 @@ public class StainedGlass : MonoBehaviour
         Vector3 local3 = transform.InverseTransformPoint(worldHit);
         Vector2 impact = new Vector2(local3.x, local3.y);
         foreach (GameObject line in pane.lines) if (line != null) Destroy(line);
-        if (pane.obj != null) Destroy(pane.obj);
+        if (pane.obj != null)
+        {
+            pane.obj.SetActive(false);
+            Destroy(pane.obj);
+        }
 
         Vector2 center = Inside(impact, pane.polygon) ? impact : Centroid(pane.polygon);
         int count = Random.Range(minShardCount, maxShardCount + 1);
@@ -354,6 +450,7 @@ public class StainedGlass : MonoBehaviour
         Vector2 center = Centroid(polygon);
         List<Vector2> inset = new List<Vector2>(polygon.Count);
         foreach (Vector2 p in polygon) inset.Add(Vector2.Lerp(p,center,shardGap));
+        if (Area(inset) < 0f) inset.Reverse();
 
         GameObject shard = new GameObject("Fallen stained glass shard");
         shard.transform.position = transform.TransformPoint(new Vector3(center.x,center.y,-.006f));
@@ -392,7 +489,7 @@ public class StainedGlass : MonoBehaviour
         mesh.RecalculateNormals();
         mesh.RecalculateBounds();
         shard.AddComponent<MeshFilter>().sharedMesh = mesh;
-        shard.AddComponent<MeshRenderer>().sharedMaterial = material;
+        AttachGlassRenderer(shard, material);
         MeshCollider mc = shard.AddComponent<MeshCollider>();
         mc.sharedMesh = mesh;
         mc.convex = true;
@@ -409,8 +506,10 @@ public class StainedGlass : MonoBehaviour
         rb.interpolation=RigidbodyInterpolation.Interpolate;
         Vector3 away=shard.transform.position-hitWorld;
         if (away.sqrMagnitude < .001f) away=Random.onUnitSphere;
-        rb.AddForce(away.normalized*shardImpulse + transform.forward*Random.Range(-.35f,.35f) + Vector3.down*Random.Range(.05f,.3f),ForceMode.Impulse);
-        rb.AddTorque(Random.insideUnitSphere*shardTorque,ForceMode.Impulse);
+        // VelocityChange: shardImpulse / shardTorque are speeds (m/s, rad/s), independent of shard mass.
+        // With ForceMode.Impulse almost every shard sits at the 0.025 kg minimum and flies off at ~50 m/s.
+        rb.AddForce(away.normalized*shardImpulse + transform.forward*Random.Range(-.35f,.35f) + Vector3.down*Random.Range(.05f,.3f),ForceMode.VelocityChange);
+        rb.AddTorque(Random.insideUnitSphere*shardTorque,ForceMode.VelocityChange);
         Destroy(shard,shardLifetime);
     }
 

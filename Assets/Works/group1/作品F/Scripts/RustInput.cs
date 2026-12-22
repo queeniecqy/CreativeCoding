@@ -1,6 +1,7 @@
 // 銹 —— 觀眾在頭盔裡的操作
 //   刮漆：手把前端碰到鐵皮就刮掉油漆，手把會跟著震動。
-//   滴水：手把在鐵皮前方時按住扳機（或 A／X 鍵），水會從對準的位置往下流。
+//   滴水：手把在鐵皮前方時按住 A（右手）或 X（左手），水會從對準的位置往下流。
+//         不用扳機：助教把「切換展廳」綁在右手扳機（GroupSwitcherOVR），按扳機會被切到下一組。
 // 在 Mac 的 Unity 編輯器裡沒有頭盔時，改用滑鼠：左鍵拖曳刮漆、右鍵按住滴水。
 
 using UnityEngine;
@@ -71,8 +72,8 @@ public class RustInput : MonoBehaviour
         }
         else Release(h);
 
-        // 滴水：前端在鐵皮前方，按住扳機或 A／X
-        bool dripHeld = OVRInput.Get(OVRInput.Button.PrimaryIndexTrigger, h.ctrl) || OVRInput.Get(OVRInput.Button.One, h.ctrl);
+        // 滴水：前端在鐵皮前方，按住 A／X（Button.One 對左手是 X、對右手是 A）
+        bool dripHeld = OVRInput.Get(OVRInput.Button.One, h.ctrl);
         Drip(h, dripHeld && inside && depth > -touchBehind && depth < dripReach, tip);
     }
 
